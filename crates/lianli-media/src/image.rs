@@ -2,9 +2,8 @@ use super::common::{apply_orientation, encode_jpeg, render_dimensions, MediaErro
 use image::{DynamicImage, ImageBuffer, ImageReader, ImageResult, Rgb};
 use lianli_shared::media::MediaFraming;
 use lianli_shared::screen::ScreenInfo;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Seek};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 pub(crate) fn decode_limits() -> image::Limits {
@@ -23,10 +22,7 @@ pub(crate) fn decode_image<R: BufRead + Seek>(
 }
 
 pub(crate) fn open_image_file(path: &Path) -> std::io::Result<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)?;
+    let file = lianli_shared::platform::open_read_nonblocking(path)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -67,6 +63,7 @@ pub fn build_color_frame(rgb: [u8; 3], screen: &ScreenInfo) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn image_open_rejects_nonregular_sources_before_decoding() {
         use std::io::Write;
@@ -90,6 +87,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn image_open_preserves_pixels_and_rejects_oversized_dimensions() {
         let directory = tempfile::tempdir().unwrap();

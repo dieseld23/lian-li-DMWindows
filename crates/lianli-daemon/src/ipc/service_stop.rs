@@ -1,11 +1,20 @@
 use lianli_shared::daemon::{parse_service_invocation, DaemonInfo};
 use lianli_shared::ipc::IpcResponse;
+use lianli_shared::local_socket::Stream;
 use lianli_shared::ui_message::UiMessage;
 use std::io;
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
 
-pub(super) fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+/// Windows clients are never the daemon's own account: no pipe peer may stop
+/// the service or use owner-only requests. The service manager stops it.
+#[cfg(windows)]
+pub(super) fn peer_uid(_stream: &Stream) -> io::Result<u32> {
+    Ok(u32::MAX)
+}
+
+#[cfg(unix)]
+pub(super) fn peer_uid(stream: &Stream) -> io::Result<u32> {
     let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
     let mut length = std::mem::size_of_val(&credentials) as libc::socklen_t;
     if unsafe {
@@ -134,9 +143,10 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn socket_credentials_identify_the_actual_peer_account() {
         let (client, _peer) = UnixStream::pair().unwrap();
-        assert_eq!(peer_uid(&client).unwrap(), unsafe { libc::geteuid() });
+        assert_eq!(peer_uid(&client).unwrap(), crate::effective_uid());
     }
 }

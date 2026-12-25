@@ -1,6 +1,7 @@
 //! Device discovery and HID/USB backend opening.
 
 mod backends;
+#[cfg(unix)]
 mod binding;
 mod controllers;
 mod enumerate;
@@ -10,6 +11,7 @@ pub use backends::{
     open_hid_lcd_device, open_hid_transient, open_hid_transient_for_device, open_shared_hid,
     open_usb_bulk_backend,
 };
+#[cfg(unix)]
 pub use binding::ensure_hid_devices_bound;
 pub use controllers::create_hid_lcd_device;
 pub use enumerate::{
@@ -18,6 +20,11 @@ pub use enumerate::{
 
 use lianli_shared::device_id::DeviceFamily;
 use lianli_transport::UsbContext;
+
+/// Windows binds HID devices itself, so there is no missing driver node to
+/// recover and no device is reset at startup.
+#[cfg(windows)]
+pub fn ensure_hid_devices_bound() {}
 use rusb::Device;
 
 /// A detected USB device with its identified family.

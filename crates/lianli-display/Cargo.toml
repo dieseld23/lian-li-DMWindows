@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
-[dependencies]
+[target.'cfg(unix)'.dependencies]
 anyhow = { workspace = true }
 lianli-evdi = { path = "../lianli-evdi" }
 lianli-shared = { path = "../lianli-shared" }
@@ -19,5 +19,5 @@ tracing = { workspace = true }
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
-[dev-dependencies]
+[target.'cfg(unix)'.dev-dependencies]
 tempfile = { workspace = true }

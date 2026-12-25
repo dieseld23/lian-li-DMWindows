@@ -1,11 +1,19 @@
 mod catalog_references;
 mod controllers;
+#[cfg(unix)]
+mod desktop_display;
+#[cfg(windows)]
+#[path = "desktop_display_windows.rs"]
 mod desktop_display;
 mod ipc;
 mod media_access;
 mod media_decode;
 mod openrgb_server;
 mod persistence;
+#[cfg(unix)]
+mod pidlock;
+#[cfg(windows)]
+#[path = "pidlock_windows.rs"]
 mod pidlock;
 mod pixel_cleaner;
 mod service;
@@ -13,11 +21,38 @@ mod state_backups;
 mod state_health;
 mod template_store;
 mod thermal_alert;
+#[cfg(windows)]
+mod windows_service;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 
+/// Zero on Windows, where accounts are not numbered and no IPC peer is ever
+/// treated as the daemon's own account.
+pub(crate) fn effective_uid() -> u32 {
+    #[cfg(unix)]
+    return unsafe { libc::geteuid() };
+    #[cfg(windows)]
+    0
+}
+
+#[cfg(windows)]
+fn default_config_path(system: bool) -> PathBuf {
+    let directory = if system {
+        lianli_shared::platform::state_directory()
+    } else {
+        lianli_shared::platform::user_config_directory()
+    };
+    directory.join("config.json")
+}
+
+#[cfg(windows)]
+fn default_socket_path(_system: bool) -> PathBuf {
+    lianli_shared::installation::InstallationContext::detect().system_socket_path()
+}
+
+#[cfg(unix)]
 fn default_config_path(system: bool) -> PathBuf {
     if system {
         return PathBuf::from("/var/lib/lianli/config.json");
@@ -31,6 +66,7 @@ fn default_config_path(system: bool) -> PathBuf {
     config_dir.join("lianli").join("config.json")
 }
 
+#[cfg(unix)]
 fn default_socket_path(system: bool) -> PathBuf {
     if system {
         lianli_shared::installation::InstallationContext::detect().system_socket_path()
@@ -148,12 +184,63 @@ fn main() -> anyhow::Result<()> {
         None => {}
     }
 
+    let launch = Launch {
+        config,
+        socket,
+        system,
+        service_invocation: cli.service_invocation,
+    };
+    #[cfg(windows)]
+    if system {
+        return windows_service::run(launch, &cli.log_level);
+    }
+    init_console_logging(&cli.log_level);
+    run_daemon(launch)
+}
+
+pub(crate) struct Launch {
+    config: PathBuf,
+    socket: PathBuf,
+    system: bool,
+    service_invocation: Option<String>,
+}
+
+pub(crate) fn log_filter(level: &str) -> EnvFilter {
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(level))
+}
+
+pub(crate) fn init_console_logging(level: &str) {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&cli.log_level)),
-        )
+        .with_env_filter(log_filter(level))
         .with_timer(tracing_subscriber::fmt::time::uptime())
         .init();
+}
+
+/// A Windows daemon with administrator rights serves clients that have none,
+/// so it runs none of their scripts and keeps its state where only
+/// administrators can write.
+#[cfg(windows)]
+fn restrict_privileged_daemon(system: bool) -> anyhow::Result<()> {
+    use anyhow::Context;
+    if lianli_shared::windows_security::is_elevated() {
+        lianli_shared::sensors::forbid_commands();
+    }
+    if system {
+        lianli_shared::windows_security::secure_state_directory()
+            .context("Preparing the protected daemon state directory")?;
+    }
+    Ok(())
+}
+
+pub(crate) fn run_daemon(launch: Launch) -> anyhow::Result<()> {
+    let Launch {
+        config,
+        socket,
+        system,
+        service_invocation,
+    } = launch;
+    #[cfg(windows)]
+    restrict_privileged_daemon(system)?;
 
     let signals = service::SignalMonitor::new()?;
     let context = lianli_shared::installation::InstallationContext::detect();
@@ -180,22 +267,32 @@ fn main() -> anyhow::Result<()> {
     } else {
         lianli_shared::daemon::DaemonMode::User
     };
-    let mut manager = service::ServiceManager::new(config, socket, mode)?;
-    manager.set_ownership_lock(pidlock.identity()?, pidlock.owners.clone());
-    manager.set_service_invocation(cli.service_invocation);
-    let restart = manager.run(&signals)?;
-
-    if restart && !signals.requested() {
-        use std::os::unix::process::CommandExt;
-        let exe = std::env::current_exe()?;
-        let args: Vec<String> = std::env::args().skip(1).collect();
-        tracing::info!("Re-executing daemon: {} {}", exe.display(), args.join(" "));
-        let err = std::process::Command::new(exe).args(args).exec();
-        // exec() only returns on error
-        anyhow::bail!("Failed to re-exec daemon: {err}");
+    loop {
+        let mut manager = service::ServiceManager::new(config.clone(), socket.clone(), mode)?;
+        manager.set_ownership_lock(pidlock.identity()?, pidlock.owners.clone());
+        manager.set_service_invocation(service_invocation.clone());
+        let restart = manager.run(&signals)?;
+        if !restart || signals.requested() {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let exe = std::env::current_exe()?;
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            tracing::info!("Re-executing daemon: {} {}", exe.display(), args.join(" "));
+            let err = std::process::Command::new(exe).args(args).exec();
+            // exec() only returns on error
+            anyhow::bail!("Failed to re-exec daemon: {err}");
+        }
+        // Windows cannot replace a process image, and the service manager
+        // tracks this process, so the daemon is rebuilt in place.
+        #[cfg(windows)]
+        {
+            drop(manager);
+            tracing::info!("Restarting the daemon in place");
+        }
     }
-
-    Ok(())
 }
 
 #[cfg(test)]

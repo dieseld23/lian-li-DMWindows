@@ -42,6 +42,7 @@ mod wireless_rebind;
 mod wireless_recovery;
 
 use aio_lcd_firmware::AioLcdFirmwareTracker;
+pub(crate) use lifecycle_monitor::request_shutdown;
 use lifecycle_monitor::OperationMonitor;
 pub use lifecycle_monitor::SignalMonitor;
 use subsystems::{Controllers, DeviceRegistry, IpcSubsystem, OpenRgbSubsystem};

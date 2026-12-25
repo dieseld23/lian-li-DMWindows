@@ -48,15 +48,18 @@ fn dependency_fingerprint(root: &Path) -> Option<String> {
     Some(format!("{:x}", hasher.finalize()))
 }
 
+/// On Windows npm is a command script, which is only found by its full name.
+const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
+
 fn find_npm() -> Option<PathBuf> {
-    if Command::new("npm")
+    if Command::new(NPM)
         .arg("--version")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
     {
-        return Some(PathBuf::from("npm"));
+        return Some(PathBuf::from(NPM));
     }
     let output = Command::new("sh")
         .args(["-lc", "command -v npm"])

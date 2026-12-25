@@ -8,8 +8,6 @@ use lianli_shared::ui_message::{UiError, UiMessage};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
@@ -230,15 +228,12 @@ pub fn preview_file(app: &tauri::AppHandle, input: Input, title: &str) -> Result
 }
 
 fn saved_logs(path: &std::path::Path) -> Result<Vec<String>> {
-    let metadata = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)?;
+    let metadata = lianli_shared::platform::open_path_nofollow(path)?;
     ensure!(
         metadata.metadata()?.is_file(),
         "Choose a regular daemon log file"
     );
-    let file = std::fs::File::open(format!("/proc/self/fd/{}", metadata.as_raw_fd()))?;
+    let file = lianli_shared::platform::reopen_for_read(&metadata)?;
     let mut text = String::new();
     file.take(1024 * 1024 + 1).read_to_string(&mut text)?;
     ensure!(
@@ -485,6 +480,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn saving_uses_private_atomic_output_without_following_a_destination_symlink() {
         use std::os::unix::fs::{symlink, PermissionsExt};

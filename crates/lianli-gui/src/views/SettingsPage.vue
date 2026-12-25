@@ -15,6 +15,7 @@ import StateBackups from "@/components/common/StateBackups.vue";
 import CatalogStorage from "@/components/common/CatalogStorage.vue";
 import { useIpc } from "@/composables/useIpc";
 import { DAEMON_MODE_LABELS } from "@/utils/serviceSetup";
+import { IS_WINDOWS } from "@/utils/platform";
 import { useTranslate } from "@/i18n";
 import { useLanguageStore, type LanguagePreference } from "@/stores/language";
 import { RELEASES_URL, useUpdatesStore } from "@/stores/updates";
@@ -198,10 +199,10 @@ function onHidBackend(v: "hidraw" | "rusb") {
       <p v-if="daemon.connected && !daemon.info?.capabilities.includes('hardware_video')" class="hint">{{ t("settings.configuration.hardwareVideoUpdate") }}</p>
     </section>
 
-    <ServiceStatus />
+    <ServiceStatus v-if="!IS_WINDOWS" />
     <StateBackups />
     <CatalogStorage />
-    <CatalogStorage managed />
+    <CatalogStorage v-if="!IS_WINDOWS" managed />
 
     <section class="card">
       <div class="section-head">

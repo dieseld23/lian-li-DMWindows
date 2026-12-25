@@ -91,6 +91,7 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    #[cfg(unix)]
     #[test]
     fn video_validation_finds_ffmpeg_in_the_supplied_path() {
         use std::os::unix::fs::PermissionsExt;

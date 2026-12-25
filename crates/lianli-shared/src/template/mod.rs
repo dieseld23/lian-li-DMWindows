@@ -7,9 +7,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub mod catalog;
+#[cfg(unix)]
 mod catalog_recovery;
+#[cfg(unix)]
 mod catalog_review;
+#[cfg(unix)]
 mod catalog_storage;
+#[cfg(windows)]
+mod catalog_windows;
 pub mod widget_kind;
 
 pub use widget_kind::{default_gradient_stops, GradientStop, WidgetKind};

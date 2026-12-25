@@ -4,6 +4,7 @@ pub mod h264;
 pub mod h264_inprocess;
 pub mod h264_live;
 pub(crate) mod process;
+#[cfg(unix)]
 pub mod vaapi;
 pub(crate) mod widget_animation;
 pub(crate) mod widget_stream;

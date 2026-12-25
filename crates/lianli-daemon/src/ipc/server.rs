@@ -9,14 +9,15 @@ use crate::template_store;
 use lianli_shared::config::AppConfig;
 use lianli_shared::daemon::{DaemonInfo, DaemonMode, IPC_PROTOCOL_VERSION};
 use lianli_shared::ipc::{DeviceInfo, IpcRequest, IpcResponse, TelemetrySnapshot};
+use lianli_shared::local_socket::{Listener, Stream};
 use lianli_shared::rgb::RgbPreset;
 use lianli_shared::template::LcdTemplate;
 use lianli_shared::ui_message::UiMessage;
 use parking_lot::Mutex;
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -228,15 +229,19 @@ fn run_server(
     socket_path: PathBuf,
 ) -> anyhow::Result<()> {
     let socket_path = Path::new(&socket_path);
-    if socket_path.exists() {
-        fs::remove_file(socket_path)?;
+    // A Windows pipe name is not a file and disappears with its last handle.
+    #[cfg(unix)]
+    {
+        if socket_path.exists() {
+            fs::remove_file(socket_path)?;
+        }
+
+        if let Some(parent) = socket_path.parent() {
+            fs::create_dir_all(parent).ok();
+        }
     }
 
-    if let Some(parent) = socket_path.parent() {
-        fs::create_dir_all(parent).ok();
-    }
-
-    let listener = UnixListener::bind(socket_path)?;
+    let listener = Listener::bind(socket_path)?;
 
     #[cfg(unix)]
     {
@@ -277,13 +282,14 @@ fn run_server(
         }
     }
 
+    #[cfg(unix)]
     fs::remove_file(socket_path).ok();
     info!("IPC server stopped");
     Ok(())
 }
 
 fn handle_connection(
-    stream: std::os::unix::net::UnixStream,
+    stream: Stream,
     state: Arc<Mutex<DaemonState>>,
     tx: Sender<DaemonEvent>,
 ) -> anyhow::Result<()> {
@@ -318,11 +324,11 @@ fn handle_connection(
                     &info,
                     &invocation_id,
                     peer_uid,
-                    unsafe { libc::geteuid() },
-                    || signal_hook::low_level::raise(signal_hook::consts::SIGTERM),
+                    crate::effective_uid(),
+                    crate::service::request_shutdown,
                 )
             }
-            Ok(IpcRequest::StartTheme3dImport { .. }) if peer_uid != unsafe { libc::geteuid() } => {
+            Ok(IpcRequest::StartTheme3dImport { .. }) if peer_uid != crate::effective_uid() => {
                 super::theme3d::owner_only()
             }
             Ok(request) => match write_gate.guard(&request) {
@@ -836,6 +842,7 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    #[cfg(unix)]
     #[test]
     fn socket_serializes_service_operations_with_authorized_config_writes() {
         use std::os::fd::AsRawFd;

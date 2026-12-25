@@ -37,13 +37,8 @@ pub(super) fn clear_previous_recovery(config: &std::path::Path) -> Result<()> {
 #[cfg(test)]
 fn load_quarantine(config: &std::path::Path) -> Result<std::collections::HashSet<String>> {
     use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
     let path = journal_path(config);
-    let file = match std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(&path)
-    {
+    let file = match lianli_shared::platform::open_read_nofollow(&path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
         Err(error) => return Err(error).context("Reading startup upload recovery journal"),

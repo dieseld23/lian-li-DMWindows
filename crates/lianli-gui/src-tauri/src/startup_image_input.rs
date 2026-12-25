@@ -2,7 +2,7 @@ use crate::command_error::CommandError;
 use anyhow::{ensure, Result};
 use lianli_control::ui_text::keyed;
 use lianli_shared::ui_message::{UiError, UiMessage};
-use std::{fs::OpenOptions, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
+use std::{io::Read, path::Path};
 use tauri_plugin_dialog::DialogExt;
 
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -21,16 +21,12 @@ fn read_image(path: &Path) -> Result<Vec<u8>> {
             "Choose a PNG, JPEG or BMP still image"
         )
     );
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|error| {
-            UiError::new(
-                UiMessage::new("gui.startupImage.openFailed").param("error", &error),
-                format!("Opening startup image: {error}"),
-            )
-        })?;
+    let file = lianli_shared::platform::open_read_nonblocking(path).map_err(|error| {
+        UiError::new(
+            UiMessage::new("gui.startupImage.openFailed").param("error", &error),
+            format!("Opening startup image: {error}"),
+        )
+    })?;
     let metadata = file.metadata()?;
     ensure!(
         metadata.is_file(),

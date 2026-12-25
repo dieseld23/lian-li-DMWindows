@@ -230,14 +230,9 @@ mod tests {
         let summary = &summaries[0];
         assert_eq!(summary["id"], "3D9tech");
         assert_eq!(summary["preview_jpeg_base64"], "/9h4");
-        assert!(summary["theme_json"]
-            .as_str()
-            .unwrap()
-            .ends_with("3D9tech/theme.json"));
-        assert!(summary["video_mp4"]
-            .as_str()
-            .unwrap()
-            .ends_with("3D9tech/video.mp4"));
+        let path = |field: &str| std::path::PathBuf::from(summary[field].as_str().unwrap());
+        assert!(path("theme_json").ends_with("3D9tech/theme.json"));
+        assert!(path("video_mp4").ends_with("3D9tech/video.mp4"));
         assert_eq!(summary["slots"][0]["metric"], "CPULOAD");
         assert_eq!(summary["slots"][0]["has_bar"], false);
     }

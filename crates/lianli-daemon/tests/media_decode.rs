@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use std::fs::{self, File};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;

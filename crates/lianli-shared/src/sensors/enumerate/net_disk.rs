@@ -5,10 +5,23 @@ use crate::sensors::{DiskDirection, NetDirection, SensorInfo, SensorSource, Unit
 
 pub const RATE_DIVIDER: usize = 1_000_000;
 
-/// Emit Rx/Tx rate sensors for every non-loopback network interface.
-pub fn enumerate_network(sensors: &mut Vec<SensorInfo>) {
+#[cfg(windows)]
+pub fn interface_names() -> Vec<String> {
+    crate::sensors::windows::net_disk::interfaces()
+        .into_iter()
+        .map(|interface| interface.alias)
+        .collect()
+}
+
+#[cfg(windows)]
+pub fn disk_names() -> Vec<String> {
+    crate::sensors::windows::net_disk::drives()
+}
+
+#[cfg(unix)]
+pub fn interface_names() -> Vec<String> {
     let Ok(content) = std::fs::read_to_string("/proc/net/dev") else {
-        return;
+        return Vec::new();
     };
     let mut ifaces: Vec<String> = Vec::new();
     for line in content.lines() {
@@ -22,7 +35,12 @@ pub fn enumerate_network(sensors: &mut Vec<SensorInfo>) {
         ifaces.push(trimmed.to_string());
     }
     ifaces.sort();
-    for iface in ifaces {
+    ifaces
+}
+
+/// Emit Rx/Tx rate sensors for every non-loopback network interface.
+pub fn enumerate_network(sensors: &mut Vec<SensorInfo>) {
+    for iface in interface_names() {
         sensors.push(SensorInfo {
             source: SensorSource::NetworkRate {
                 iface: iface.clone(),
@@ -48,12 +66,11 @@ pub fn enumerate_network(sensors: &mut Vec<SensorInfo>) {
     }
 }
 
-/// Emit read/write rate sensors for every physical block device.
-///
 /// Skips pseudo-devices: `loop*`, `ram*`, `dm-*`, `zram*`, `sr*` (optical).
-pub fn enumerate_disk(sensors: &mut Vec<SensorInfo>) {
+#[cfg(unix)]
+pub fn disk_names() -> Vec<String> {
     let Ok(entries) = std::fs::read_dir("/sys/block") else {
-        return;
+        return Vec::new();
     };
     let mut devices: Vec<String> = entries
         .flatten()
@@ -72,7 +89,12 @@ pub fn enumerate_disk(sensors: &mut Vec<SensorInfo>) {
         })
         .collect();
     devices.sort();
-    for device in devices {
+    devices
+}
+
+/// Emit read/write rate sensors for every physical block device.
+pub fn enumerate_disk(sensors: &mut Vec<SensorInfo>) {
+    for device in disk_names() {
         sensors.push(SensorInfo {
             source: SensorSource::DiskRate {
                 device: device.clone(),

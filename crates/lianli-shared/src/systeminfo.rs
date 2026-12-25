@@ -1,4 +1,6 @@
+#[cfg(unix)]
 use std::fs::File;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -23,11 +25,14 @@ impl SysSensor {
     pub fn init() {
         INSTANCE.get_or_init(|| {
             // Let's retrieve the number of CPU cores in the system
+            #[cfg(unix)]
             let core_count = std::fs::read_to_string("/proc/cpuinfo")
                 .unwrap_or_default()
                 .matches("processor")
                 .count()
                 .max(1);
+            #[cfg(windows)]
+            let core_count = thread::available_parallelism().map_or(1, usize::from);
 
             let per_core = Arc::new((0..core_count).map(|_| AtomicU32::new(0)).collect());
 
@@ -71,6 +76,42 @@ impl SysSensor {
         }
     }
 
+    #[cfg(windows)]
+    fn worker_loop() {
+        let mut last_cores: Vec<(u64, u64)> = Vec::new();
+        let mut last_all = (0u64, 0u64);
+
+        loop {
+            let start_time = Instant::now();
+
+            let cores = crate::platform::processor_times();
+            if last_cores.len() != cores.len() {
+                last_cores = vec![(0, 0); cores.len()];
+            }
+            let all = cores.iter().fold((0u64, 0u64), |sum, core| {
+                (sum.0.saturating_add(core.0), sum.1.saturating_add(core.1))
+            });
+            if let Some(inst) = INSTANCE.get() {
+                if let Some(usage) = usage_since(last_all, all) {
+                    inst.last_global_usage.store(usage, Ordering::Relaxed);
+                }
+                for (index, core) in cores.iter().enumerate() {
+                    if let (Some(usage), Some(atomic)) = (
+                        usage_since(last_cores[index], *core),
+                        inst.per_core_usage.get(index),
+                    ) {
+                        atomic.store(usage, Ordering::Relaxed);
+                    }
+                }
+            }
+            last_all = all;
+            last_cores = cores;
+
+            thread::sleep(Duration::from_millis(100).saturating_sub(start_time.elapsed()));
+        }
+    }
+
+    #[cfg(unix)]
     fn worker_loop() {
         // CPU Usage and usage per core calculation.
 
@@ -135,5 +176,34 @@ impl SysSensor {
 
             thread::sleep(sleep_dur);
         }
+    }
+}
+
+/// Usage in hundredths of a percent between two cumulative (total, idle) samples.
+#[cfg(any(windows, test))]
+fn usage_since(previous: (u64, u64), current: (u64, u64)) -> Option<u32> {
+    let total = current.0.saturating_sub(previous.0);
+    if total == 0 {
+        return None;
+    }
+    let idle = current.1.saturating_sub(previous.1).min(total);
+    Some(((1.0 - idle as f32 / total as f32) * 10_000.0) as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::usage_since;
+
+    #[test]
+    fn usage_is_the_busy_share_of_elapsed_time() {
+        assert_eq!(usage_since((1_000, 400), (2_000, 1_150)), Some(2_500));
+        assert_eq!(usage_since((1_000, 400), (2_000, 1_400)), Some(0));
+        assert_eq!(usage_since((1_000, 400), (2_000, 400)), Some(10_000));
+    }
+
+    #[test]
+    fn usage_is_unknown_when_no_time_passed_or_counters_reset() {
+        assert_eq!(usage_since((1_000, 400), (1_000, 400)), None);
+        assert_eq!(usage_since((2_000, 900), (1_000, 400)), None);
     }
 }

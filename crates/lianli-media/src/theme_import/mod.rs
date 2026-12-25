@@ -8,6 +8,7 @@ use lianli_shared::media::{decrypt_lgbl, is_lgbl};
 use lianli_shared::theme3d::load_manifest;
 use std::fs::{self, File};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -181,10 +182,11 @@ fn add_theme(
     remaining: &mut u64,
     control: &PreparationControl,
 ) -> Result<()> {
-    let stage = tempfile::Builder::new()
-        .prefix(".import-")
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir_in(library)?;
+    let mut stage = tempfile::Builder::new();
+    stage.prefix(".import-");
+    #[cfg(unix)]
+    stage.permissions(fs::Permissions::from_mode(0o700));
+    let stage = stage.tempdir_in(library)?;
     let manifest = layout::convert(template, stage.path(), id)?;
     let json = stage.path().join("theme.json");
     fs::write(&json, serde_json::to_vec_pretty(&manifest)?)?;
@@ -326,6 +328,7 @@ mod tests {
         assert_eq!(fs::read_dir(&library).unwrap().count(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     #[ignore = "requires HS2_THEME_SOURCE_DIR and FFmpeg"]
     fn imports_curve_library_without_overwriting_existing_files() {

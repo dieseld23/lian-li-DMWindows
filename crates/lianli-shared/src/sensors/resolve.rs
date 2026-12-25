@@ -1,4 +1,5 @@
 use super::enumerate::net_disk::RATE_DIVIDER;
+#[cfg(any(unix, test))]
 use super::enumerate::{pci_id_from_path, unit_for};
 use super::{RateState, ResolvedSensor, SensorSource};
 use std::io::Write;
@@ -14,6 +15,9 @@ pub fn resolve_sensor(source: &SensorSource, divider: usize) -> Option<ResolvedS
             source: source.clone(),
             divider,
         }),
+        #[cfg(windows)]
+        SensorSource::Hwmon { name, label, .. } => super::windows::resolve_hwmon(name, label),
+        #[cfg(unix)]
         SensorSource::Hwmon {
             name,
             label,
@@ -61,6 +65,7 @@ pub fn resolve_sensor(source: &SensorSource, divider: usize) -> Option<ResolvedS
     }
 }
 
+#[cfg(any(unix, test))]
 fn resolve_hwmon(
     root: &Path,
     name: &str,
@@ -126,9 +131,13 @@ pub fn pump_runtime_path(device_id: &str) -> PathBuf {
 }
 
 fn runtime_path(kind: &str, device_id: &str) -> PathBuf {
-    let runtime_dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
+    #[cfg(unix)]
+    let runtime_dir =
+        PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string()));
+    #[cfg(windows)]
+    let runtime_dir = std::env::temp_dir();
     let sanitized = device_id.replace(':', "-");
-    PathBuf::from(format!("{runtime_dir}/lianli-{kind}-{sanitized}"))
+    runtime_dir.join(format!("lianli-{kind}-{sanitized}"))
 }
 
 /// Write a coolant temperature value to the runtime file.
@@ -169,6 +178,7 @@ mod coolant_tests {
     use super::*;
     use std::time::{Duration, Instant};
 
+    #[cfg(unix)]
     #[test]
     fn coolant_reader_rejects_nonregular_or_oversized_runtime_files() {
         let directory = tempfile::tempdir().unwrap();

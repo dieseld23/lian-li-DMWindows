@@ -115,6 +115,9 @@ impl InstallationContext {
     }
 
     pub fn daemon_lock_path(&self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        return Some(crate::platform::state_directory().join("lianli-daemon.lock"));
+        #[cfg(unix)]
         match self {
             Self::Native => Some(DAEMON_LOCK_PATH.into()),
             Self::Distrobox { .. } => Some(format!("/run/host{DAEMON_LOCK_PATH}").into()),
@@ -123,6 +126,9 @@ impl InstallationContext {
     }
 
     pub fn system_socket_path(&self) -> PathBuf {
+        #[cfg(windows)]
+        return crate::platform::DAEMON_PIPE.into();
+        #[cfg(unix)]
         match self {
             Self::Distrobox { .. } => "/run/host/run/lianli/lianli-daemon.sock".into(),
             _ => "/run/lianli/lianli-daemon.sock".into(),
@@ -130,6 +136,9 @@ impl InstallationContext {
     }
 
     pub fn service_operation_lock_path(&self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        return None;
+        #[cfg(unix)]
         match self {
             Self::Native => Some(SERVICE_OPERATION_LOCK_PATH.into()),
             Self::Distrobox { .. } => {
@@ -144,6 +153,7 @@ impl InstallationContext {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn native_toolbox_host_symlink_does_not_imply_a_container() {
         let root = tempfile::tempdir().unwrap();
@@ -160,6 +170,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn container_markers_remain_unsupported_even_with_host_access() {
         for marker in ["run/.containerenv", ".dockerenv", "run/systemd/container"] {
@@ -184,6 +195,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn environment_detection_still_requires_a_named_box_with_host_access() {
         let root = tempfile::tempdir().unwrap();
@@ -241,6 +253,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn distrobox_uses_the_host_lock_instead_of_its_private_run_directory() {
         let context = InstallationContext::from_evidence(Some("a box".into()), true, true);
@@ -268,6 +281,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn unobservable_container_has_no_independent_lock_fallback() {
         for context in [

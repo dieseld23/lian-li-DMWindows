@@ -1,7 +1,13 @@
-use anyhow::{ensure, Context, Result};
+use anyhow::Result;
+#[cfg(unix)]
+use anyhow::{ensure, Context};
+#[cfg(unix)]
 use lianli_shared::media_dependencies::AssetKind;
+#[cfg(unix)]
 use std::fs::File;
+#[cfg(unix)]
 use std::os::fd::{AsFd, AsRawFd};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 
 #[derive(Clone, Debug, clap::ValueEnum)]
@@ -13,9 +19,17 @@ pub enum Kind {
     Font,
 }
 
+/// This helper validates media for the Linux managed-media import, which
+/// Windows does not use.
+#[cfg(windows)]
+pub fn run(_kind: Kind, _extension: Option<&str>) -> Result<()> {
+    anyhow::bail!("Media decode checks are not used on Windows")
+}
+
+#[cfg(unix)]
 pub fn run(kind: Kind, extension: Option<&str>) -> Result<()> {
     ensure!(
-        unsafe { libc::geteuid() } != 0,
+        crate::effective_uid() != 0,
         "Decode media under the unprivileged destination account"
     );
     let file = File::from(std::io::stdin().as_fd().try_clone_to_owned()?);

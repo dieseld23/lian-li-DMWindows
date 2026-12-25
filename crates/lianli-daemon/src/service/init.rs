@@ -319,6 +319,11 @@ impl ServiceManager {
     }
 
     pub(super) fn hid_backend(&self) -> HidBackend {
+        // libusb cannot claim a device that Windows has bound to its HID
+        // driver, and a failed claim would end in a device reset.
+        #[cfg(windows)]
+        return HidBackend::Hidraw;
+        #[cfg(unix)]
         self.config
             .as_ref()
             .map(|c| c.hid_backend)

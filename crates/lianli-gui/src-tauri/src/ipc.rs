@@ -3,20 +3,32 @@
 use crate::command_error::CommandError;
 use lianli_shared::daemon::DaemonInfo;
 use lianli_shared::ipc::{IpcRequest, IpcResponse, TelemetrySnapshot};
+use lianli_shared::local_socket::Stream as UnixStream;
 use lianli_shared::ui_message::{UiError, UiMessage};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::net::UnixStream;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 use tracing::debug;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(unix)]
 const CONNECT_RETRY: Duration = Duration::from_millis(50);
 
+/// The pipe client waits up to five seconds for a free pipe instance.
+#[cfg(windows)]
+fn connect(path: &str) -> io::Result<UnixStream> {
+    UnixStream::connect(path)
+}
+
 // A blocking connect waits forever while a stalled daemon leaves its accept backlog full.
+#[cfg(unix)]
 fn connect(path: &str) -> io::Result<UnixStream> {
     let bytes = std::path::Path::new(path).as_os_str().as_bytes();
     let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
@@ -87,6 +99,13 @@ fn active_lock() -> &'static Mutex<Option<String>> {
     ACTIVE_SOCKET.get_or_init(|| Mutex::new(None))
 }
 
+/// Every Windows daemon mode serves the same pipe.
+#[cfg(windows)]
+fn user_socket() -> String {
+    system_socket().to_string()
+}
+
+#[cfg(unix)]
 fn user_socket() -> String {
     let runtime_dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
     format!("{runtime_dir}/lianli-daemon.sock")
@@ -389,6 +408,7 @@ mod tests {
     use super::*;
     use lianli_shared::daemon::{DaemonMode, IPC_PROTOCOL_VERSION};
 
+    #[cfg(unix)]
     #[test]
     fn identity_and_write_share_one_connection_without_closing_it_early() {
         let (client, server) = UnixStream::pair().unwrap();
@@ -544,6 +564,7 @@ mod tests {
         assert_eq!(error, "service unavailable");
     }
 
+    #[cfg(unix)]
     #[test]
     fn connect_gives_up_when_the_daemon_stops_accepting() {
         let path =

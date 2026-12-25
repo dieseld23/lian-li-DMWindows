@@ -1,7 +1,9 @@
 //! Bounded execution for external ffmpeg/ffprobe helpers.
 
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,22 +38,13 @@ pub(crate) fn output_cancellable(
 
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
 
-    let child = cmd.spawn().map_err(|source| TimedOut::Spawn {
+    let mut helper = Helper::spawn(&mut cmd).map_err(|source| TimedOut::Spawn {
         program: program.clone(),
         source,
     })?;
-    capture_output(
-        &mut Helper {
-            child,
-            reaped: false,
-        },
-        &program,
-        timeout,
-        cancel,
-    )
+    capture_output(&mut helper, &program, timeout, cancel)
 }
 
 fn capture_output(
@@ -64,10 +57,7 @@ fn capture_output(
         program: program.into(),
         source,
     };
-    let mut stdout =
-        PipeCapture::new(child.child.stdout.take().expect("stdout was piped")).map_err(io_error)?;
-    let mut stderr =
-        PipeCapture::new(child.child.stderr.take().expect("stderr was piped")).map_err(io_error)?;
+    let (mut stdout, mut stderr, pump) = open_pipes(&mut child.child).map_err(io_error)?;
     let deadline = Instant::now() + timeout;
     let mut exited = false;
     loop {
@@ -94,22 +84,9 @@ fn capture_output(
                 stderr: stderr.bytes,
             });
         }
-        let mut pipes = [stdout.poll_fd(), stderr.poll_fd()];
         let wait = POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now()));
-        // Both readers own their descriptors throughout poll; EOF descriptors are ignored.
-        let result = unsafe {
-            libc::poll(
-                pipes.as_mut_ptr(),
-                pipes.len() as libc::nfds_t,
-                wait.as_millis() as libc::c_int,
-            )
-        };
-        if result < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
-                return Err(io_error(error));
-            }
-        }
+        pump.wait(&mut stdout, &mut stderr, wait)
+            .map_err(io_error)?;
     }
 }
 
@@ -157,18 +134,14 @@ fn read_frames(
         return Err(MediaError::Cancelled);
     }
     let program = command.get_program().to_string_lossy().into_owned();
-    let mut helper = Helper {
-        child: command
+    let mut helper = Helper::spawn(
+        command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()?,
-        reaped: false,
-    };
-    let mut stdout = PipeCapture::new(helper.child.stdout.take().expect("stdout was piped"))?;
+            .stderr(Stdio::piped()),
+    )?;
+    let (mut stdout, mut stderr, pump) = open_pipes(&mut helper.child)?;
     stdout.bytes = Vec::with_capacity(frame_bytes);
-    let mut stderr = PipeCapture::new(helper.child.stderr.take().expect("stderr was piped"))?;
     let mut deadline = Instant::now() + timeout;
     let mut exited = false;
     loop {
@@ -192,9 +165,51 @@ fn read_frames(
                 stderr: stderr.bytes,
             });
         }
-        let mut pipes = [stdout.poll_fd(), stderr.poll_fd()];
         let wait = POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now()));
-        // The pipe readers retain both descriptors until poll returns.
+        pump.wait(&mut stdout, &mut stderr, wait)?;
+    }
+}
+
+/// A read that returns `WouldBlock` instead of waiting for helper output.
+trait ReadReady {
+    fn read_ready(&mut self, buffer: &mut [u8]) -> io::Result<usize>;
+}
+
+#[cfg(unix)]
+impl<R: Read + AsRawFd> ReadReady for R {
+    fn read_ready(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.read(buffer)
+    }
+}
+
+#[cfg(unix)]
+struct Pump;
+
+#[cfg(unix)]
+fn open_pipes(
+    child: &mut Child,
+) -> io::Result<(
+    PipeCapture<std::process::ChildStdout>,
+    PipeCapture<std::process::ChildStderr>,
+    Pump,
+)> {
+    Ok((
+        PipeCapture::new(child.stdout.take().expect("stdout was piped"))?,
+        PipeCapture::new(child.stderr.take().expect("stderr was piped"))?,
+        Pump,
+    ))
+}
+
+#[cfg(unix)]
+impl Pump {
+    fn wait<O: Read + AsRawFd, E: Read + AsRawFd>(
+        &self,
+        stdout: &mut PipeCapture<O>,
+        stderr: &mut PipeCapture<E>,
+        wait: Duration,
+    ) -> io::Result<()> {
+        let mut pipes = [stdout.poll_fd(), stderr.poll_fd()];
+        // Both readers own their descriptors throughout poll; EOF descriptors are ignored.
         let result = unsafe {
             libc::poll(
                 pipes.as_mut_ptr(),
@@ -205,13 +220,157 @@ fn read_frames(
         if result < 0 {
             let error = io::Error::last_os_error();
             if error.kind() != io::ErrorKind::Interrupted {
-                return Err(error.into());
+                return Err(error);
             }
         }
+        Ok(())
     }
 }
 
-impl<R: Read + AsRawFd> PipeCapture<R> {
+/// Helper output delivered by a reader thread, since Windows pipes block.
+#[cfg(windows)]
+#[derive(Default)]
+struct Inbox {
+    chunk: Vec<u8>,
+    offset: usize,
+    closed: bool,
+    error: Option<io::Error>,
+}
+
+#[cfg(windows)]
+impl ReadReady for Inbox {
+    fn read_ready(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let pending = &self.chunk[self.offset..];
+        if pending.is_empty() {
+            if let Some(error) = self.error.take() {
+                return Err(error);
+            }
+            return if self.closed {
+                Ok(0)
+            } else {
+                Err(io::ErrorKind::WouldBlock.into())
+            };
+        }
+        let length = pending.len().min(buffer.len());
+        buffer[..length].copy_from_slice(&pending[..length]);
+        self.offset += length;
+        Ok(length)
+    }
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+enum Stream {
+    Stdout,
+    Stderr,
+}
+
+#[cfg(windows)]
+type Chunk = (Stream, io::Result<Option<Vec<u8>>>);
+
+#[cfg(windows)]
+struct Pump(std::sync::mpsc::Receiver<Chunk>);
+
+#[cfg(windows)]
+const READ_CHUNK: usize = 64 * 1024;
+
+#[cfg(windows)]
+fn open_pipes(child: &mut Child) -> io::Result<(PipeCapture<Inbox>, PipeCapture<Inbox>, Pump)> {
+    // The bound makes a slow consumer block the helper instead of growing memory.
+    let (sender, receiver) = std::sync::mpsc::sync_channel(4);
+    forward_pipe(
+        child.stdout.take().expect("stdout was piped"),
+        Stream::Stdout,
+        sender.clone(),
+    )?;
+    forward_pipe(
+        child.stderr.take().expect("stderr was piped"),
+        Stream::Stderr,
+        sender,
+    )?;
+    let capture = || PipeCapture {
+        reader: Inbox::default(),
+        bytes: Vec::new(),
+        eof: false,
+    };
+    Ok((capture(), capture(), Pump(receiver)))
+}
+
+/// Detached: the thread ends at pipe EOF, which terminating the helper's job
+/// forces, or at its next send once the receiver is dropped.
+#[cfg(windows)]
+fn forward_pipe(
+    mut pipe: impl Read + Send + 'static,
+    stream: Stream,
+    sender: std::sync::mpsc::SyncSender<Chunk>,
+) -> io::Result<()> {
+    std::thread::Builder::new()
+        .name("helper-pipe".into())
+        .spawn(move || loop {
+            let mut buffer = vec![0; READ_CHUNK];
+            let message = match pipe.read(&mut buffer) {
+                Ok(0) => Ok(None),
+                Ok(length) => {
+                    buffer.truncate(length);
+                    Ok(Some(buffer))
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                // The write end closing is how a Windows pipe reports EOF.
+                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(None),
+                Err(error) => Err(error),
+            };
+            let last = !matches!(message, Ok(Some(_)));
+            if sender.send((stream, message)).is_err() || last {
+                break;
+            }
+        })
+        .map(drop)
+}
+
+#[cfg(windows)]
+impl Pump {
+    /// Accepts at most one chunk, and only once both inboxes are drained, so
+    /// buffered output stays bounded.
+    fn wait(
+        &self,
+        stdout: &mut PipeCapture<Inbox>,
+        stderr: &mut PipeCapture<Inbox>,
+        wait: Duration,
+    ) -> io::Result<()> {
+        let readable = |capture: &PipeCapture<Inbox>| {
+            let inbox = &capture.reader;
+            !capture.eof
+                && (inbox.offset < inbox.chunk.len() || inbox.closed || inbox.error.is_some())
+        };
+        if readable(stdout) || readable(stderr) {
+            return Ok(());
+        }
+        match self.0.recv_timeout(wait) {
+            Ok((stream, message)) => {
+                let inbox = match stream {
+                    Stream::Stdout => &mut stdout.reader,
+                    Stream::Stderr => &mut stderr.reader,
+                };
+                match message {
+                    Ok(Some(chunk)) => {
+                        inbox.chunk = chunk;
+                        inbox.offset = 0;
+                    }
+                    Ok(None) => inbox.closed = true,
+                    Err(error) => inbox.error = Some(error),
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                stdout.reader.closed = true;
+                stderr.reader.closed = true;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<R: ReadReady> PipeCapture<R> {
     fn drain_frames(
         &mut self,
         frame_bytes: usize,
@@ -224,7 +383,7 @@ impl<R: Read + AsRawFd> PipeCapture<R> {
         let mut buffer = [0u8; 8192];
         for _ in 0..32 {
             let length = buffer.len().min(frame_bytes - self.bytes.len());
-            match self.reader.read(&mut buffer[..length]) {
+            match self.reader.read_ready(&mut buffer[..length]) {
                 Ok(0) => {
                     if !self.bytes.is_empty() {
                         return Err(crate::MediaError::Ffmpeg(
@@ -249,6 +408,10 @@ impl<R: Read + AsRawFd> PipeCapture<R> {
         }
         Ok(progressed)
     }
+}
+
+#[cfg(unix)]
+impl<R: Read + AsRawFd> PipeCapture<R> {
     fn poll_fd(&self) -> libc::pollfd {
         libc::pollfd {
             fd: if self.eof {
@@ -274,14 +437,16 @@ impl<R: Read + AsRawFd> PipeCapture<R> {
             eof: false,
         })
     }
+}
 
+impl<R: ReadReady> PipeCapture<R> {
     fn drain(&mut self, limit: usize) -> io::Result<()> {
         if self.eof {
             return Ok(());
         }
         let mut buffer = [0; 8192];
         for _ in 0..32 {
-            match self.reader.read(&mut buffer) {
+            match self.reader.read_ready(&mut buffer) {
                 Ok(0) => {
                     self.eof = true;
                     break;
@@ -306,10 +471,54 @@ impl<R: Read + AsRawFd> PipeCapture<R> {
 struct Helper {
     child: Child,
     reaped: bool,
+    #[cfg(windows)]
+    job: lianli_shared::platform::KillOnDropJob,
 }
 
+#[cfg(windows)]
 impl Helper {
-    fn exited(&self) -> io::Result<bool> {
+    fn spawn(command: &mut Command) -> io::Result<Self> {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let job = lianli_shared::platform::KillOnDropJob::new()?;
+        let mut child = command.creation_flags(CREATE_NO_WINDOW).spawn()?;
+        if let Err(error) = job.assign(&child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok(Self {
+            child,
+            reaped: false,
+            job,
+        })
+    }
+
+    fn exited(&mut self) -> io::Result<bool> {
+        Ok(self.child.try_wait()?.is_some())
+    }
+
+    /// An exit status already collected by `exited` is kept by the child handle.
+    fn finish(&mut self) -> io::Result<ExitStatus> {
+        self.job.terminate();
+        let _ = self.child.kill();
+        let result = self.child.wait();
+        self.reaped = true;
+        result
+    }
+}
+
+#[cfg(unix)]
+impl Helper {
+    fn spawn(command: &mut Command) -> io::Result<Self> {
+        Ok(Self {
+            child: command.process_group(0).spawn()?,
+            reaped: false,
+        })
+    }
+
+    fn exited(&mut self) -> io::Result<bool> {
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let result = unsafe {
             libc::waitid(
@@ -514,6 +723,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn exited_leader_retains_its_process_group_identity_until_cleanup() {
         let child = Command::new("sh")
@@ -539,6 +749,7 @@ mod tests {
         assert_eq!(helper.finish().unwrap().code(), Some(7));
     }
 
+    #[cfg(unix)]
     #[test]
     fn captures_a_large_frame_through_a_small_pipe_without_throttling() {
         let mut command = Command::new("head");

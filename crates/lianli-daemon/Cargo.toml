@@ -13,7 +13,6 @@ lianli-shared = { path = "../lianli-shared" }
 lianli-control = { path = "../lianli-control" }
 lianli-transport = { path = "../lianli-transport" }
 lianli-devices = { path = "../lianli-devices" }
-lianli-display = { path = "../lianli-display" }
 lianli-media = { path = "../lianli-media" }
 base64 = { workspace = true }
 clap = { workspace = true }
@@ -31,3 +30,10 @@ turbojpeg = { workspace = true }
 signal-hook = { workspace = true }
 libc = { workspace = true }
 tempfile = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+lianli-display = { path = "../lianli-display" }
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_IO"] }

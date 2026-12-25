@@ -4,7 +4,9 @@ use lianli_shared::backups::BackupTarget;
 use lianli_shared::template::catalog::CatalogStorageEntry;
 use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use std::collections::{HashMap, HashSet};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -132,6 +134,27 @@ impl RuntimeReferences {
     }
 }
 
+/// Lists the directory itself, never one a symlink points to.
+#[cfg(unix)]
+fn profile_entries(directory: &Path) -> std::io::Result<std::fs::ReadDir> {
+    let directory = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(directory)?;
+    std::fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))
+}
+
+#[cfg(windows)]
+fn profile_entries(directory: &Path) -> std::io::Result<std::fs::ReadDir> {
+    if std::fs::symlink_metadata(directory)?
+        .file_type()
+        .is_symlink()
+    {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    std::fs::read_dir(directory)
+}
+
 pub fn inspect(locations: &Locations, entries: &mut [CatalogStorageEntry]) -> Result<()> {
     for entry in entries.iter_mut() {
         entry.saved_references.clear();
@@ -156,15 +179,9 @@ pub fn inspect(locations: &Locations, entries: &mut [CatalogStorageEntry]) -> Re
             sources.push((PathBuf::from(filename), target.clone()));
         }
     }
-    match std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(base.join("profiles"))
-    {
-        Ok(directory) => {
-            for (index, entry) in
-                std::fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))?.enumerate()
-            {
+    match profile_entries(&base.join("profiles")) {
+        Ok(listing) => {
+            for (index, entry) in listing.enumerate() {
                 ensure!(
                     Instant::now() < deadline,
                     "Saved reference inspection exceeded five seconds"
@@ -452,6 +469,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn runtime_retains_prior_alias_targets_until_the_daemon_session_ends() {
         let root = tempfile::tempdir().unwrap();
@@ -503,6 +521,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn reference_scan_preserves_direct_child_profile_and_backup_sources_including_aliases() {
         let root = tempfile::tempdir().unwrap();
@@ -560,6 +579,7 @@ mod tests {
         assert_eq!(std::fs::read(&locations.templates).unwrap(), b"{");
     }
 
+    #[cfg(unix)]
     #[test]
     fn unresolved_asset_aliases_and_symlink_state_files_block_reference_completion() {
         let root = tempfile::tempdir().unwrap();

@@ -1,17 +1,13 @@
 use crate::MediaError;
 use ab_glyph::FontVec;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 const MAX_FONT_BYTES: u64 = 32 * 1024 * 1024;
 
 pub(crate) fn load(path: &Path) -> Result<FontVec, MediaError> {
-    let result = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)
+    let result = lianli_shared::platform::open_read_nonblocking(path)
         .map_err(MediaError::from)
         .and_then(decode);
     result.map_err(|error| {

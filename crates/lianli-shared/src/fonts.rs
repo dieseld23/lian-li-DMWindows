@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Command;
 use std::sync::OnceLock;
 
@@ -41,6 +42,46 @@ pub fn font_path_for_label(label: &str) -> Option<PathBuf> {
         .map(|f| f.path.clone())
 }
 
+#[cfg(windows)]
+fn windows_font_directory() -> PathBuf {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    PathBuf::from(root).join("Fonts")
+}
+
+/// Lists installed font files by file name; Windows keeps family names in the registry.
+#[cfg(windows)]
+pub fn list_system_fonts() -> Vec<SystemFont> {
+    let Ok(entries) = std::fs::read_dir(windows_font_directory()) else {
+        return Vec::new();
+    };
+    let mut fonts: Vec<SystemFont> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+            if extension != "ttf" && extension != "otf" {
+                return None;
+            }
+            Some(SystemFont {
+                family: path.file_stem()?.to_string_lossy().into_owned(),
+                path,
+            })
+        })
+        .collect();
+    fonts.sort_by_key(|font| font.family.to_lowercase());
+    fonts.dedup_by(|a, b| a.family == b.family);
+    fonts
+}
+
+#[cfg(windows)]
+pub fn default_font_path() -> Option<PathBuf> {
+    ["segoeui.ttf", "arial.ttf", "tahoma.ttf"]
+        .iter()
+        .map(|name| windows_font_directory().join(name))
+        .find(|path| path.exists())
+}
+
+#[cfg(unix)]
 pub fn list_system_fonts() -> Vec<SystemFont> {
     let Ok(out) = Command::new("fc-list")
         .arg("--format=%{family[0]}\t%{file}\n")
@@ -76,6 +117,7 @@ pub fn list_system_fonts() -> Vec<SystemFont> {
     fonts
 }
 
+#[cfg(unix)]
 pub fn default_font_path() -> Option<PathBuf> {
     if let Ok(out) = Command::new("fc-match")
         .arg("--format=%{file}")

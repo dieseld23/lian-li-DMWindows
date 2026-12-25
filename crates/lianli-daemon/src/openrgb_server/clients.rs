@@ -41,14 +41,14 @@ impl Output {
                 }
             }
             closed.store(true, Ordering::Release);
-            let _ = writer.shutdown(std::net::Shutdown::Both);
+            super::interrupt(&writer);
         });
         Ok((output, worker))
     }
 
     pub fn disconnect(&self) {
         self.closed.store(true, Ordering::Release);
-        let _ = self.control.shutdown(std::net::Shutdown::Both);
+        super::interrupt(&self.control);
         // Wake an idle writer; a full queue already has a wakeup pending.
         let _ = self.sender.try_send(Vec::new());
     }
@@ -175,7 +175,7 @@ pub(super) fn signal(kind: u32, colors: &[[u8; 3]], description: &[u8]) -> Vec<u
     protocol::sized_packet(&data)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::fd::AsRawFd;

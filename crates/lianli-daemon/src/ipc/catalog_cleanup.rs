@@ -343,6 +343,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn managed_orphan_removal_rechecks_saved_and_runtime_references() {
         use std::os::unix::fs::PermissionsExt;
@@ -399,6 +400,7 @@ mod tests {
         assert!(!receipt.exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn content_review_refreshes_saved_and_runtime_protection_without_mutation() {
         use sha2::{Digest, Sha256};

@@ -317,9 +317,7 @@ fn forget(path: &Path) -> Result<()> {
                 .parent()
                 .filter(|parent| !parent.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
-            std::fs::File::open(parent)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|e| clear_failed(e).into())
+            lianli_shared::platform::sync_directory(parent).map_err(|e| clear_failed(e).into())
         }
     }
 }

@@ -1,9 +1,23 @@
 //! Catalog downloads verify SHA-256 hashes before writing each staged file.
 
+// Installation needs the Windows catalog store, which is not written yet.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+
+#[cfg(unix)]
 pub use super::catalog_review::{
     remove_catalog_directory, review_catalog_directory, CatalogDirectoryReview, CatalogReviewedFile,
 };
+#[cfg(unix)]
+use super::catalog_storage as storage;
+#[cfg(unix)]
 pub use super::catalog_storage::{inspect_storage, CatalogStorageEntry};
+#[cfg(windows)]
+use super::catalog_windows as storage;
+#[cfg(windows)]
+pub use super::catalog_windows::{
+    inspect_storage, remove_catalog_directory, review_catalog_directory, CatalogDirectoryReview,
+    CatalogReviewedFile, CatalogStorageEntry,
+};
 use crate::sensors::SensorInfo;
 use crate::template::{resolve_sensor_categories, LcdTemplate, SensorBindings};
 use anyhow::{anyhow, bail, Context, Result};
@@ -11,7 +25,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::io::Read;
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -131,7 +147,7 @@ fn validate_catalog_template(template: &CatalogTemplate) -> Result<()> {
         }
     }
     for path in &paths {
-        if path.split('/').next() == Some(super::catalog_storage::RECEIPT_NAME) {
+        if path.split('/').next() == Some(storage::RECEIPT_NAME) {
             bail!("catalog file conflicts with the reserved ownership receipt");
         }
         let mut ancestor = Path::new(path).parent();
@@ -297,11 +313,12 @@ impl PreparedTemplate {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn prepare_directory(config_dir: &Path, id: &str) -> Result<AssetDirectory> {
     prepare_directory_checked(config_dir, id, &|| false)
 }
 
+#[cfg(unix)]
 fn prepare_directory_checked(
     config_dir: &Path,
     id: &str,
@@ -340,6 +357,18 @@ fn remaining_download_time(deadline: Instant, now: Instant) -> Result<Duration> 
         .context("catalog installation exceeded its two-minute download deadline")
 }
 
+#[cfg(windows)]
+pub fn install_template(
+    _template: &CatalogTemplate,
+    _bindings: &SensorBindings,
+    _sensors: &[SensorInfo],
+    _config_dir: &Path,
+    _cancelled: impl Fn() -> bool,
+) -> Result<PreparedTemplate> {
+    storage::unavailable()
+}
+
+#[cfg(unix)]
 pub fn install_template(
     template: &CatalogTemplate,
     bindings: &SensorBindings,
@@ -419,6 +448,7 @@ pub fn install_template(
     })
 }
 
+#[cfg(unix)]
 fn write_staged_file(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     let mut file = std::fs::OpenOptions::new()
@@ -432,6 +462,7 @@ fn write_staged_file(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn sync_directory(path: &Path) -> Result<()> {
     for entry in std::fs::read_dir(path).context("reading staged catalog directory")? {
         let entry = entry?;
@@ -541,7 +572,7 @@ pub fn filter_supported(
     supported
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

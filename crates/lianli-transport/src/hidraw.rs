@@ -2,6 +2,7 @@ use crate::error::TransportError;
 use crate::hid_trait::HidTransport;
 use hidapi::HidDevice;
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use tracing::warn;
 
@@ -18,6 +19,18 @@ pub struct HidrawTransport {
 }
 
 impl HidrawTransport {
+    /// Windows needs no parallel write handle: hidapi bounds each write there.
+    #[cfg(not(unix))]
+    pub fn new(device: HidDevice, _path: Option<OsString>) -> Self {
+        Self {
+            device,
+            write_fd: None,
+            reopener: None,
+            reopen_count: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    #[cfg(unix)]
     pub fn new(device: HidDevice, path: Option<OsString>) -> Self {
         let write_fd =
             path.and_then(
@@ -108,7 +121,7 @@ impl HidrawTransport {
         timeout: std::time::Duration,
     ) -> Result<usize, TransportError> {
         match self.write_fd {
-            Some(ref f) => write_fd_timed(f.as_raw_fd(), data, timeout),
+            Some(ref f) => write_file_timed(f, data, timeout),
             None => self
                 .device
                 .write(data)
@@ -117,6 +130,27 @@ impl HidrawTransport {
     }
 }
 
+#[cfg(unix)]
+fn write_file_timed(
+    file: &std::fs::File,
+    data: &[u8],
+    timeout: std::time::Duration,
+) -> Result<usize, TransportError> {
+    write_fd_timed(file.as_raw_fd(), data, timeout)
+}
+
+#[cfg(not(unix))]
+fn write_file_timed(
+    _file: &std::fs::File,
+    _data: &[u8],
+    _timeout: std::time::Duration,
+) -> Result<usize, TransportError> {
+    Err(TransportError::Other(
+        "bounded HID write descriptor unavailable".into(),
+    ))
+}
+
+#[cfg(unix)]
 fn write_fd_timed(
     fd: std::os::unix::io::RawFd,
     data: &[u8],
@@ -179,10 +213,18 @@ impl HidTransport for HidrawTransport {
                 "HID write timeout must be positive".into(),
             ));
         }
+        // hidapi cancels a Windows write itself after one second.
+        #[cfg(windows)]
+        if self.write_fd.is_none() {
+            return self
+                .device
+                .write(data)
+                .map_err(|e| TransportError::Write(e.to_string()));
+        }
         let fd = self.write_fd.as_ref().ok_or_else(|| {
             TransportError::Other("bounded HID write descriptor unavailable".into())
         })?;
-        write_fd_timed(fd.as_raw_fd(), data, timeout)
+        write_file_timed(fd, data, timeout)
     }
     fn write(&mut self, data: &[u8]) -> Result<usize, TransportError> {
         self.with_reopen(|s| s.write_timed(data, WRITE_TIMEOUT), "write")
@@ -248,7 +290,7 @@ impl HidTransport for HidrawTransport {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::io::Write;

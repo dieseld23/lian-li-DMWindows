@@ -5,6 +5,7 @@ use crate::PreparationControl;
 use crate::TemporaryMedia;
 use lianli_shared::media::MediaFraming;
 use lianli_shared::screen::ScreenInfo;
+#[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -140,6 +141,24 @@ pub(crate) fn encode_file(
     )))
 }
 
+/// Windows has no per-process file size limit, so the size is only checked
+/// once the helper exits. Its bitrate and deadline bound the file meanwhile.
+#[cfg(windows)]
+pub(crate) fn limit_output_file(_command: &mut Command, bytes: u64) -> std::io::Result<u64> {
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+fn stopped_at_file_limit(_status: std::process::ExitStatus) -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn stopped_at_file_limit(status: std::process::ExitStatus) -> bool {
+    status.signal() == Some(libc::SIGXFSZ)
+}
+
+#[cfg(unix)]
 pub(crate) fn limit_output_file(command: &mut Command, bytes: u64) -> std::io::Result<u64> {
     let mut limit = libc::rlimit {
         rlim_cur: 0,
@@ -173,7 +192,7 @@ fn check_output_limit(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound && !status.success() => 0,
         Err(error) => return Err(error.into()),
     };
-    if bytes >= limit || status.signal() == Some(libc::SIGXFSZ) {
+    if bytes >= limit || stopped_at_file_limit(status) {
         return Err(MediaError::InvalidConfig(
             "H.264 video exceeds the temporary-file limit. Use a shorter clip.".into(),
         ));
@@ -439,6 +458,7 @@ fn encode_command(
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn transcode_file_limit_bounds_writes_and_rejects_truncated_success() {
         let root = tempfile::tempdir().unwrap();
