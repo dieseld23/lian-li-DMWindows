@@ -232,6 +232,8 @@ fn restrict_privileged_daemon(system: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+// Only Windows iterates. Unix replaces the process image instead.
+#[cfg_attr(unix, allow(clippy::never_loop))]
 pub(crate) fn run_daemon(launch: Launch) -> anyhow::Result<()> {
     let Launch {
         config,

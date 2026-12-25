@@ -285,7 +285,7 @@ mod tests {
     }
     use super::*;
     #[cfg(unix)]
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{symlink, PermissionsExt};
 
     #[cfg(unix)]
     #[test]

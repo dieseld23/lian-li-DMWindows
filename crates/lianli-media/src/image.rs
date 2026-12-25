@@ -66,8 +66,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn image_open_rejects_nonregular_sources_before_decoding() {
+        use std::fs::OpenOptions;
         use std::io::Write;
         use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::OpenOptionsExt;
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("pipe.png");
         let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();

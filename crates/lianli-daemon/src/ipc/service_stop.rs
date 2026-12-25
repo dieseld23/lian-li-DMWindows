@@ -146,7 +146,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn socket_credentials_identify_the_actual_peer_account() {
-        let (client, _peer) = UnixStream::pair().unwrap();
+        let (client, _peer) = Stream::pair().unwrap();
         assert_eq!(peer_uid(&client).unwrap(), crate::effective_uid());
     }
 }
