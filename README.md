@@ -175,8 +175,8 @@ script described under [Running](#running):
 3. Clone with submodules and build:
 
 ```powershell
-git clone --recurse-submodules https://github.com/dieseld23/lian-li-dm
-cd lian-li-dm
+git clone --recurse-submodules https://github.com/dieseld23/lian-li-DMWindows
+cd lian-li-DMWindows
 cargo build --release -p lianli-daemon -p lianli-gui
 ```
 
@@ -264,7 +264,8 @@ and by FFmpeg with the daemon's rights. Only use media you trust.
 - Messages that only exist on Windows are in English only for now.
 
 The Linux build is meant to keep working from the same source, with Windows
-code kept separate. That has not been re-verified since the port began.
+code kept separate. The upstream checks (format, Clippy, build and tests) pass
+on Ubuntu 24.04, but the port has not been run against hardware on Linux.
 
 ## Help and diagnostics
 

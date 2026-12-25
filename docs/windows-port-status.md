@@ -74,12 +74,11 @@ the read path is unchanged but that listing path has not been re-run elevated.
 
 ## Verification gaps
 
-- The Linux build has not been re-run since these changes, and code Linux
-  also uses was restructured: `video/process.rs`, `sensors/command.rs`, the
-  daemon's `persistence.rs`, `state_backups.rs`, `catalog_references.rs`, IPC
-  server and entry point, plus the two helper programs' entry files. It needs
-  a Linux `cargo test` (WSL or upstream CI) before anything is offered
-  upstream.
+- The Linux build was checked on 2026-12-25 in Ubuntu 24.04 (WSL) with the
+  four steps of the upstream workflow: `cargo fmt --all --check`, Clippy on
+  the workspace with warnings denied, `cargo build` and `cargo test`. All four
+  pass after fixing three Unix-only test imports and one lint. Nothing was run
+  against hardware on Linux, and GitHub Actions has not run on the fork.
 - Many process tests call `sh`. They pass here because Git for Windows puts
   `sh` on `PATH`; on a machine without it they would fail.
 
