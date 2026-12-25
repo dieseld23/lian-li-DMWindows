@@ -145,7 +145,7 @@ pub(super) fn check(state: &SharedState) -> IpcResponse {
     findings.push(crate::controllers::cooling::finding());
     let report = RuntimeInstallationReport {
         instance_id,
-        uid: unsafe { libc::geteuid() },
+        uid: crate::effective_uid(),
         context: Some(lianli_shared::installation::InstallationContext::detect()),
         findings,
     };

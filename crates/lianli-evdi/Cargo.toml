@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
-[dependencies]
+[target.'cfg(unix)'.dependencies]
 anyhow = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

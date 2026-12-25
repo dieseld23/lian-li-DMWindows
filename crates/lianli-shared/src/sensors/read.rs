@@ -2,7 +2,6 @@ use super::{DiskDirection, NetDirection, NvidiaMetric, RateState, ResolvedSensor
 use crate::systeminfo::SysSensor;
 use std::collections::HashMap;
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -28,10 +27,7 @@ pub fn read_sensor_reading(resolved: &ResolvedSensor) -> anyhow::Result<SensorRe
 }
 
 fn read_runtime_reading(path: &std::path::Path) -> anyhow::Result<SensorReading> {
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-        .open(path)?;
+    let file = crate::platform::open_read_nofollow(path)?;
     let metadata = file.metadata()?;
     anyhow::ensure!(
         metadata.is_file() && metadata.len() <= 64,
@@ -52,6 +48,8 @@ fn read_runtime_reading(path: &std::path::Path) -> anyhow::Result<SensorReading>
 
 pub fn read_sensor_value(resolved: &ResolvedSensor) -> anyhow::Result<f32> {
     match resolved {
+        #[cfg(windows)]
+        ResolvedSensor::CpuTemperature => super::windows::cpu_temperature(),
         ResolvedSensor::SysfsFile { path, divider, .. } => {
             let content = std::fs::read_to_string(path)
                 .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
@@ -64,20 +62,20 @@ pub fn read_sensor_value(resolved: &ResolvedSensor) -> anyhow::Result<f32> {
         ResolvedSensor::Virtual { source, divider } => match source {
             SensorSource::CpuUsage => Ok(SysSensor::get_cpu_usage() as f32 / *divider as f32),
             SensorSource::MemUsage => {
-                let content = std::fs::read_to_string("/proc/meminfo")
-                    .map_err(|e| anyhow::anyhow!("reading /proc/meminfo: {e}"))?;
+                let content =
+                    meminfo().map_err(|e| anyhow::anyhow!("reading /proc/meminfo: {e}"))?;
                 Ok(get_mem_usage(&content))
             }
             SensorSource::MemUsed => {
-                let content = std::fs::read_to_string("/proc/meminfo")
-                    .map_err(|e| anyhow::anyhow!("reading /proc/meminfo: {e}"))?;
+                let content =
+                    meminfo().map_err(|e| anyhow::anyhow!("reading /proc/meminfo: {e}"))?;
                 let total = extract_mem_value(&content, "MemTotal:").unwrap_or(0.0);
                 let avail = extract_mem_value(&content, "MemAvailable:").unwrap_or(0.0);
                 Ok((total - avail) / *divider as f32)
             }
             SensorSource::MemFree => {
-                let content = std::fs::read_to_string("/proc/meminfo")
-                    .map_err(|e| anyhow::anyhow!("reading /proc/meminfo: {e}"))?;
+                let content =
+                    meminfo().map_err(|e| anyhow::anyhow!("reading /proc/meminfo: {e}"))?;
                 Ok(extract_mem_value(&content, "MemAvailable:").unwrap_or(0.0) / *divider as f32)
             }
             _ => anyhow::bail!("unexpected virtual sensor source"),
@@ -218,6 +216,29 @@ fn compute_rate(state: &Arc<Mutex<RateState>>, counter: u64, divider: usize) -> 
     rate
 }
 
+#[cfg(windows)]
+fn read_network_counter(iface: &str, direction: NetDirection) -> anyhow::Result<u64> {
+    let interface = super::windows::net_disk::interfaces()
+        .into_iter()
+        .find(|interface| interface.alias == iface)
+        .ok_or_else(|| anyhow::anyhow!("network adapter '{iface}' not found"))?;
+    Ok(match direction {
+        NetDirection::Rx => interface.received,
+        NetDirection::Tx => interface.sent,
+    })
+}
+
+#[cfg(windows)]
+fn read_disk_counter(device: &str, direction: DiskDirection) -> anyhow::Result<u64> {
+    let (read, written) = super::windows::net_disk::drive_counters(device)
+        .map_err(|error| anyhow::anyhow!("reading counters of '{device}': {error}"))?;
+    Ok(match direction {
+        DiskDirection::Read => read,
+        DiskDirection::Write => written,
+    })
+}
+
+#[cfg(unix)]
 fn read_network_counter(iface: &str, direction: NetDirection) -> anyhow::Result<u64> {
     let content = std::fs::read_to_string("/proc/net/dev")
         .map_err(|e| anyhow::anyhow!("reading /proc/net/dev: {e}"))?;
@@ -241,6 +262,7 @@ fn read_network_counter(iface: &str, direction: NetDirection) -> anyhow::Result<
     anyhow::bail!("interface '{iface}' not found in /proc/net/dev")
 }
 
+#[cfg(unix)]
 fn read_disk_counter(device: &str, direction: DiskDirection) -> anyhow::Result<u64> {
     let content = std::fs::read_to_string("/proc/diskstats")
         .map_err(|e| anyhow::anyhow!("reading /proc/diskstats: {e}"))?;
@@ -261,6 +283,21 @@ fn read_disk_counter(device: &str, direction: DiskDirection) -> anyhow::Result<u
         return Ok(sectors.saturating_mul(512));
     }
     anyhow::bail!("device '{device}' not found in /proc/diskstats")
+}
+
+#[cfg(unix)]
+fn meminfo() -> std::io::Result<String> {
+    std::fs::read_to_string("/proc/meminfo")
+}
+
+/// Windows memory totals in the `/proc/meminfo` layout the parsers expect.
+#[cfg(windows)]
+fn meminfo() -> std::io::Result<String> {
+    let (total, available) = crate::platform::memory_kib()
+        .ok_or_else(|| std::io::Error::other("memory status unavailable"))?;
+    Ok(format!(
+        "MemTotal: {total} kB\nMemAvailable: {available} kB\n"
+    ))
 }
 
 pub fn get_mem_usage(content: &str) -> f32 {

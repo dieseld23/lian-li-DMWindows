@@ -1,8 +1,11 @@
 //! Curve motors accept relative steps and never report position or completion.
 
 use super::{CMD_SET_MOTOR, LCD_WRITE_TIMEOUT, PACKET_SIZE, REPLY_TIMEOUT};
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::SystemTime;
 
 pub const TILT_MAX_STEPS: u32 = 270;
 pub const TILT_STEPS_PER_DEGREE: f32 = 6.0;
@@ -19,7 +22,14 @@ pub const EXCHANGE_TIMEOUT: Duration = LCD_WRITE_TIMEOUT
     .saturating_add(REPLY_TIMEOUT)
     .saturating_add(Duration::from_millis(100));
 
+/// Windows has no stable node identity yet, so calibration never carries over.
+#[cfg(windows)]
+pub(super) fn connection(_bus: u8, _address: u8) -> Option<String> {
+    None
+}
+
 // Only the same USB node in the same boot may carry calibration across a restart.
+#[cfg(unix)]
 pub(super) fn connection(bus: u8, address: u8) -> Option<String> {
     let node = std::fs::symlink_metadata(format!("/dev/bus/usb/{bus:03}/{address:03}")).ok()?;
     if !node.file_type().is_char_device() {
@@ -29,6 +39,7 @@ pub(super) fn connection(bus: u8, address: u8) -> Option<String> {
     connection_stamp(&boot, bus, address, node.ino(), node.created().ok()?)
 }
 
+#[cfg(unix)]
 fn connection_stamp(
     boot: &str,
     bus: u8,
@@ -130,6 +141,7 @@ pub fn travel_time(mv: Move) -> Duration {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn connection_requires_boot_and_node_lifetime_even_at_the_same_address() {
         let boot = "abcde123-4567-89ab-cdef-123456789abc";

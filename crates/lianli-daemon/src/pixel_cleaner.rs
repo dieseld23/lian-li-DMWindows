@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use lianli_media::MediaAsset;
 use lianli_shared::ipc::{IpcRequest, IpcResponse};
+use lianli_shared::local_socket::Stream as UnixStream;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

@@ -1,0 +1,5 @@
+# Windows gives a program's main thread 1 MiB of stack where Linux gives
+# 8 MiB. The FFmpeg bindings generator overflows the smaller one, and the
+# daemon and app were written against the larger.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/STACK:8388608"]

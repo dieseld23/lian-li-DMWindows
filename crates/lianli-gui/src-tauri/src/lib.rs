@@ -2,16 +2,46 @@
 
 mod command_error;
 mod curve_files;
-mod desktop_appearance;
 mod diagnostic_export;
-mod external_link;
-mod installation;
 mod ipc;
-mod managed_import;
 mod media_preview;
-mod service_operations;
-mod session_worker;
 mod startup_image_input;
+
+#[cfg(unix)]
+mod desktop_appearance;
+#[cfg(unix)]
+mod external_link;
+#[cfg(unix)]
+mod installation;
+#[cfg(unix)]
+mod managed_import;
+#[cfg(unix)]
+mod service_operations;
+#[cfg(unix)]
+mod session_worker;
+#[cfg(unix)]
+mod tray;
+
+#[cfg(windows)]
+#[path = "windows/desktop_appearance.rs"]
+mod desktop_appearance;
+#[cfg(windows)]
+#[path = "windows/external_link.rs"]
+mod external_link;
+#[cfg(windows)]
+#[path = "windows/installation.rs"]
+mod installation;
+#[cfg(windows)]
+#[path = "windows/managed_import.rs"]
+mod managed_import;
+#[cfg(windows)]
+#[path = "windows/service_operations.rs"]
+mod service_operations;
+#[cfg(windows)]
+#[path = "windows/session_worker.rs"]
+mod session_worker;
+#[cfg(windows)]
+#[path = "windows/tray.rs"]
 mod tray;
 
 use command_error::CommandError;
@@ -179,9 +209,21 @@ async fn managed_import_start(
     .map_err(|error| format!("Import submission worker failed: {error}"))?
 }
 
+#[cfg(windows)]
+type ImportStatus = serde_json::Value;
+#[cfg(windows)]
+type ImportResult = serde_json::Value;
+#[cfg(windows)]
+type ContainerDeployment = serde_json::Value;
+#[cfg(unix)]
+type ImportStatus = lianli_control::media_import_job::Status;
+#[cfg(unix)]
+type ImportResult = lianli_control::media_import::PublishedSelection;
+#[cfg(unix)]
+type ContainerDeployment = lianli_control::container_deployment::Deployment;
+
 #[tauri::command]
-async fn managed_import_status() -> Result<Option<lianli_control::media_import_job::Status>, String>
-{
+async fn managed_import_status() -> Result<Option<ImportStatus>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         managed_import::status().map_err(|error| format!("{error:#}"))
     })
@@ -216,10 +258,7 @@ async fn service_action(
 }
 
 #[tauri::command]
-async fn managed_import_result(
-    instance: String,
-    id: String,
-) -> Result<lianli_control::media_import::PublishedSelection, CommandError> {
+async fn managed_import_result(instance: String, id: String) -> Result<ImportResult, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         managed_import::result(&instance, &id).map_err(CommandError::from)
     })
@@ -241,7 +280,13 @@ async fn service_change(
 #[tauri::command]
 async fn container_setup_proposal(
     user_config: Option<std::path::PathBuf>,
-) -> Result<lianli_control::container_deployment::Deployment, String> {
+) -> Result<ContainerDeployment, String> {
+    #[cfg(windows)]
+    {
+        let _ = user_config;
+        Err("Container setup applies to Linux Distrobox installations only".into())
+    }
+    #[cfg(unix)]
     tauri::async_runtime::spawn_blocking(move || {
         lianli_control::container_bootstrap::proposal(user_config)
             .map_err(|error| format!("{error:#}"))
@@ -253,7 +298,7 @@ async fn container_setup_proposal(
 #[tauri::command]
 async fn container_setup(
     app: tauri::AppHandle,
-    deployment: lianli_control::container_deployment::Deployment,
+    deployment: ContainerDeployment,
 ) -> Result<(), CommandError> {
     let operation = service_operations::Operation::begin(app)?;
     tauri::async_runtime::spawn_blocking(move || operation.run_setup(deployment))
@@ -412,6 +457,7 @@ pub fn run() {
     let context = tauri::generate_context!();
     // GTK takes the Wayland app ID and X11 WM_CLASS from the program name, which defaults to the
     // binary name. Use the identifier so desktops match the window to its .desktop file and icon.
+    #[cfg(unix)]
     gio::glib::set_prgname(Some(context.config().identifier.as_str()));
 
     tauri::Builder::default()
@@ -452,6 +498,7 @@ pub fn run() {
             curve_files::import_fan_curves,
         ])
         .setup(|app| {
+            #[cfg(unix)]
             tauri::async_runtime::spawn_blocking(|| {
                 if let Err(error) = lianli_control::automatic_recovery::trigger() {
                     tracing::warn!("Pending service recovery: {error:#}");
@@ -468,6 +515,16 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Windows reports a minimize as a resize. A minimized main window
+            // moves to the notification area instead of the taskbar.
+            #[cfg(windows)]
+            if matches!(event, tauri::WindowEvent::Resized(_))
+                && window.label() == "main"
+                && window.is_minimized().unwrap_or(false)
+            {
+                tray::minimized(window);
+                return;
+            }
             if !matches!(event, tauri::WindowEvent::Destroyed) {
                 return;
             }

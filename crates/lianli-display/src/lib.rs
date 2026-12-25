@@ -1,3 +1,4 @@
+#![cfg(unix)]
 pub mod backend;
 pub mod buffer;
 pub mod channel;

@@ -1,8 +1,6 @@
 use crate::command_error::CommandError;
 use lianli_shared::ui_message::UiMessage;
-use std::fs::OpenOptions;
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 const MAX_PREVIEW_BYTES: u64 = 64 * 1024 * 1024;
@@ -46,10 +44,7 @@ pub fn read(path: &Path) -> Result<Vec<u8>, CommandError> {
             "This file type cannot be previewed",
         ));
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)
+    let file = lianli_shared::platform::open_read_nonblocking(path)
         .map_err(|error| failed("gui.mediaPreview.openFailed", "Cannot open media", error))?;
     let metadata = file.metadata().map_err(|error| {
         failed(
@@ -102,6 +97,7 @@ mod tests {
         assert!(read(&folder).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn fifo_paths_are_rejected_without_blocking() {
         let directory = tempfile::tempdir().unwrap();

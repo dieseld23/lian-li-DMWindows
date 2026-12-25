@@ -4,7 +4,10 @@ use super::h264::{
 use crate::common::MediaError;
 use lianli_shared::screen::ScreenInfo;
 use parking_lot::Mutex;
-use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
+use std::io::Write;
+use std::io::{BufRead, BufReader, Read};
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -126,6 +129,7 @@ fn retain_probe_line(lines: &mut Vec<String>, line: String) -> bool {
 /// and queue ahead by a frame, smoothing out the encoder. We try to fit two
 /// frames; if the kernel caps us (EPERM at fs.pipe-max-size, default 1 MB), we
 /// settle for whatever size we can get and continue.
+#[cfg(unix)]
 fn grow_pipe(fd: i32, frame_bytes: usize) {
     let want = (frame_bytes * 2).max(1 << 22) as libc::c_int;
     let n = unsafe { libc::fcntl(fd, libc::F_SETPIPE_SZ, want) };
@@ -343,6 +347,29 @@ impl LiveH264Encoder {
     }
 }
 
+/// A Windows pipe write blocks, so each attempt is an overlapped write that is
+/// cancelled at the deadline.
+#[cfg(windows)]
+fn write_pipe(
+    pipe: &mut impl std::os::windows::io::AsRawHandle,
+    mut bytes: &[u8],
+    timeout: Duration,
+) -> std::io::Result<()> {
+    let deadline = Instant::now() + timeout;
+    while !bytes.is_empty() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        match lianli_shared::platform::write_pipe_timeout(pipe, bytes, remaining)? {
+            0 => return Err(std::io::ErrorKind::WriteZero.into()),
+            written => bytes = &bytes[written..],
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 fn write_pipe(
     pipe: &mut (impl Write + AsRawFd),
     mut bytes: &[u8],
@@ -476,15 +503,19 @@ fn try_spawn(
         .take()
         .ok_or_else(|| "ffmpeg stderr missing".to_string())?;
 
-    grow_pipe(stdin.as_raw_fd(), frame_bytes);
-    grow_pipe(stdout.as_raw_fd(), 1 << 19);
-    // A stalled USB consumer must not trap the renderer in an encoder pipe write.
-    let flags = unsafe { libc::fcntl(stdin.as_raw_fd(), libc::F_GETFL) };
-    if flags < 0
-        || unsafe { libc::fcntl(stdin.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
+    #[cfg(unix)]
     {
-        let error = std::io::Error::last_os_error();
-        return Err(format!("nonblocking encoder stdin: {error}"));
+        grow_pipe(stdin.as_raw_fd(), frame_bytes);
+        grow_pipe(stdout.as_raw_fd(), 1 << 19);
+        // A stalled USB consumer must not trap the renderer in an encoder pipe write.
+        let flags = unsafe { libc::fcntl(stdin.as_raw_fd(), libc::F_GETFL) };
+        if flags < 0
+            || unsafe { libc::fcntl(stdin.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) }
+                < 0
+        {
+            let error = std::io::Error::last_os_error();
+            return Err(format!("nonblocking encoder stdin: {error}"));
+        }
     }
 
     let probing = Arc::new(AtomicBool::new(true));
@@ -573,7 +604,7 @@ fn try_spawn(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod pipe_tests {
     use super::*;
     use std::io::Read;
@@ -628,6 +659,7 @@ mod pipe_tests {
         assert!(live_frame_bytes(4097, 4096, 0, &excessive).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn rejected_encoder_is_reaped_and_success_transfers_child_ownership() {
         let child = Command::new("sleep").arg("30").spawn().unwrap();

@@ -11,11 +11,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 mod command;
-pub use command::CommandSampler;
+pub use command::{forbid_commands, CommandSampler};
 pub mod enumerate;
 pub mod picker;
 pub mod read;
 pub mod resolve;
+#[cfg(windows)]
+mod windows;
 
 pub use enumerate::{
     display_name, enumerate_pwm_headers, enumerate_sensors, label_name, pci_id_from_path,
@@ -174,6 +176,8 @@ pub struct RateState {
 
 #[derive(Debug, Clone)]
 pub enum ResolvedSensor {
+    #[cfg(windows)]
+    CpuTemperature,
     SysfsFile {
         path: PathBuf,
         divider: usize,

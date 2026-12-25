@@ -10,6 +10,7 @@ use lianli_shared::ui_message::{UiError, UiMessage};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Read, Seek, Write};
+#[cfg(unix)]
 use std::os::fd::FromRawFd;
 use std::path::PathBuf;
 use std::process::Command;
@@ -37,7 +38,7 @@ impl Input {
     fn check(self) -> Result<AssetAccessReport> {
         validate_dependency_input(&self.lcds, &self.templates).map_err(anyhow::Error::msg)?;
         let mut report = AssetAccessReport {
-            uid: unsafe { libc::geteuid() },
+            uid: crate::effective_uid(),
             checked: 0,
             failed: 0,
             issues: Vec::new(),
@@ -168,17 +169,31 @@ fn run_check(
     ))?
 }
 
-fn run_helper(bytes: &[u8]) -> Result<AssetAccessReport> {
+#[cfg(unix)]
+fn helper_input() -> Result<(File, Command)> {
     let fd = unsafe { libc::memfd_create(c"lianli-media-check".as_ptr(), libc::MFD_CLOEXEC) };
     ensure!(
         fd >= 0,
         "Creating media check input: {}",
         std::io::Error::last_os_error()
     );
-    let mut input = unsafe { File::from_raw_fd(fd) };
+    Ok((
+        unsafe { File::from_raw_fd(fd) },
+        Command::new("/proc/self/exe"),
+    ))
+}
+
+/// An unnamed temporary file that Windows deletes when its last handle closes.
+#[cfg(windows)]
+fn helper_input() -> Result<(File, Command)> {
+    let input = tempfile::tempfile().context("Creating media check input")?;
+    Ok((input, Command::new(std::env::current_exe()?)))
+}
+
+fn run_helper(bytes: &[u8]) -> Result<AssetAccessReport> {
+    let (mut input, mut command) = helper_input()?;
     input.write_all(bytes)?;
     input.rewind()?;
-    let mut command = Command::new("/proc/self/exe");
     command.arg("check-media-access");
     let output = lianli_control::command::run_with_stdin(
         command,
@@ -247,6 +262,7 @@ mod tests {
         assert!(report.issues[2].error.contains("missing template 'absent'"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn follows_symlinks_rechecks_loss_and_bounds_issue_lists() {
         let root = tempfile::tempdir().unwrap();

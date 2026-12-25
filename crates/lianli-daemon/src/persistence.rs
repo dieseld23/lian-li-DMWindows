@@ -2,10 +2,10 @@
 
 use anyhow::{Context, Result};
 use lianli_shared::config::AppConfig;
+use lianli_shared::platform::{self, PinnedDirectory};
 use lianli_shared::rgb::RgbPreset;
-use std::fs::{self, OpenOptions, Permissions};
+use std::fs::{self, Permissions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 const MAX_STATE_BYTES: usize = 16 * 1024 * 1024;
@@ -17,15 +17,14 @@ struct WriteSlot(WriteKey);
 
 impl WriteSlot {
     fn acquire(path: &Path) -> Result<Self> {
-        use std::os::unix::fs::MetadataExt;
         let parent = path
             .parent()
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        let metadata = fs::metadata(parent)?;
+        let (device, inode) = platform::directory_identity(parent)?;
         let key = (
-            metadata.dev(),
-            metadata.ino(),
+            device,
+            inode,
             path.file_name()
                 .context("State path has no filename")?
                 .to_os_string(),
@@ -59,11 +58,7 @@ pub fn update_json<T: serde::Serialize>(
     fs::create_dir_all(parent)
         .with_context(|| format!("creating parent directory for {}", path.display()))?;
     let _writer = WriteSlot::acquire(path)?;
-    let (previous, permissions) = match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(path)
-    {
+    let (previous, permissions) = match platform::open_read_nofollow(path) {
         Ok(file) => {
             let metadata = file.metadata()?;
             anyhow::ensure!(
@@ -85,8 +80,7 @@ pub fn update_json<T: serde::Serialize>(
                     path.display()
                 )
             })?;
-            let permissions = Permissions::from_mode(metadata.permissions().mode() & 0o777);
-            (Some(previous), Some(permissions))
+            (Some(previous), platform::carried_permissions(&metadata))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (None, None),
         Err(error) => {
@@ -117,24 +111,17 @@ pub fn state_backup_path(path: &Path, preserved: bool) -> PathBuf {
 
 pub fn delete_backup(original: &Path, preserved: bool, sha256: &str) -> Result<()> {
     use sha2::{Digest, Sha256};
-    use std::os::fd::AsRawFd;
-    use std::os::unix::fs::MetadataExt;
     let parent = original
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let directory = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(parent)?;
-    let pinned = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()))
+    let directory = PinnedDirectory::open(parent)?;
+    let pinned = directory
+        .path()
         .join(original.file_name().context("State path has no filename")?);
     let _writer = WriteSlot::acquire(&pinned)?;
     let path = state_backup_path(&pinned, preserved);
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(&path)?;
+    let file = platform::open_path_nofollow(&path)?;
     let metadata = file.metadata()?;
     anyhow::ensure!(metadata.is_file(), "Backup is not a regular file");
     anyhow::ensure!(
@@ -142,7 +129,7 @@ pub fn delete_backup(original: &Path, preserved: bool, sha256: &str) -> Result<(
         "Backup exceeds 16 MiB"
     );
     let mut bytes = Vec::new();
-    fs::File::open(format!("/proc/self/fd/{}", file.as_raw_fd()))?
+    platform::reopen_for_read(&file)?
         .take(MAX_STATE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     anyhow::ensure!(bytes.len() <= MAX_STATE_BYTES, "Backup exceeds 16 MiB");
@@ -152,12 +139,12 @@ pub fn delete_backup(original: &Path, preserved: bool, sha256: &str) -> Result<(
     );
     let current = fs::symlink_metadata(&path)?;
     anyhow::ensure!(
-        current.dev() == metadata.dev() && current.ino() == metadata.ino(),
+        platform::same_file(&current, &metadata),
         "Backup was replaced during deletion. Review it again."
     );
     fs::remove_file(&path)?;
     directory
-        .sync_all()
+        .sync()
         .context("Backup was deleted, but directory sync failed")
 }
 
@@ -170,20 +157,12 @@ pub fn restore_json(path: &Path, reviewed: &[u8], expected_current: Option<&[u8]
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let directory = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(parent)?;
-    use std::os::fd::AsRawFd;
-    let pinned_parent = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+    let directory = PinnedDirectory::open(parent)?;
+    let pinned_parent = directory.path().to_path_buf();
     let pinned_path = pinned_parent.join(path.file_name().context("State path has no filename")?);
     let _writer = WriteSlot::acquire(&pinned_path)?;
     let mut permissions = None;
-    match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(&pinned_path)
-    {
+    match platform::open_path_nofollow(&pinned_path) {
         Ok(file) => {
             let metadata = file.metadata()?;
             anyhow::ensure!(metadata.is_file(), "Current state is not a regular file");
@@ -192,7 +171,7 @@ pub fn restore_json(path: &Path, reviewed: &[u8], expected_current: Option<&[u8]
                 "Current state exceeds 16 MiB"
             );
             let mut current = Vec::new();
-            fs::File::open(format!("/proc/self/fd/{}", file.as_raw_fd()))?
+            platform::reopen_for_read(&file)?
                 .take(MAX_STATE_BYTES as u64 + 1)
                 .read_to_end(&mut current)?;
             anyhow::ensure!(
@@ -203,18 +182,20 @@ pub fn restore_json(path: &Path, reviewed: &[u8], expected_current: Option<&[u8]
                 expected_current == Some(current.as_slice()),
                 "Settings changed after review. Preview again."
             );
-            let mode = Permissions::from_mode(metadata.permissions().mode() & 0o777);
+            let mode = platform::carried_permissions(&metadata);
             let mut previous = tempfile::NamedTempFile::new_in(&pinned_parent)?;
             previous.write_all(&current)?;
-            previous.as_file().set_permissions(mode.clone())?;
+            if let Some(mode) = mode.clone() {
+                previous.as_file().set_permissions(mode)?;
+            }
             previous.as_file().sync_all()?;
             let mut name = pinned_path.as_os_str().to_os_string();
             name.push(".before-restore");
             previous.persist_noclobber(PathBuf::from(name)).context(
                 "Review and remove the existing .before-restore file before restoring again",
             )?;
-            directory.sync_all()?;
-            permissions = Some(mode);
+            directory.sync()?;
+            permissions = mode;
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             anyhow::ensure!(
@@ -247,8 +228,7 @@ fn replace_file(path: &Path, bytes: &[u8], permissions: Option<Permissions>) -> 
     temporary
         .persist(path)
         .with_context(|| format!("replacing {}", path.display()))?;
-    fs::File::open(parent)?
-        .sync_all()
+    platform::sync_directory(parent)
         .with_context(|| format!("syncing the directory for {}", path.display()))?;
     Ok(())
 }
@@ -304,8 +284,10 @@ mod tests {
         assert_eq!(std::fs::read(super::backup_path(&path)).unwrap(), backup);
     }
     use super::*;
-    use std::os::unix::fs::symlink;
+    #[cfg(unix)]
+    use std::os::unix::fs::{symlink, PermissionsExt};
 
+    #[cfg(unix)]
     #[test]
     fn replacement_keeps_previous_json_and_permissions_without_using_predictable_temporary_paths() {
         let root = tempfile::tempdir().unwrap();
@@ -326,6 +308,7 @@ mod tests {
         assert_eq!(fs::read(sentinel).unwrap(), b"untouched");
     }
 
+    #[cfg(unix)]
     #[test]
     fn restore_preserves_damaged_state_and_refuses_stale_or_repeated_replacement() {
         let root = tempfile::tempdir().unwrap();
@@ -351,6 +334,7 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"{}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn backup_cleanup_rejects_symlinks_and_active_writes() {
         use sha2::{Digest, Sha256};
@@ -372,6 +356,7 @@ mod tests {
         assert_eq!(fs::read(&original).unwrap(), b"{}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn restore_refuses_symlinks_and_failed_preservation_without_changing_state() {
         let root = tempfile::tempdir().unwrap();

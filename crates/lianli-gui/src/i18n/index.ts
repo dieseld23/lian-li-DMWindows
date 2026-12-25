@@ -2,6 +2,7 @@ import { createI18n, useI18n } from "vue-i18n";
 import en from "./locales/en";
 import es from "./locales/es";
 import zhCN from "./locales/zh-CN";
+import { IS_WINDOWS } from "@/utils/platform";
 
 export type MessageSchema = typeof en;
 
@@ -20,8 +21,15 @@ declare module "vue-i18n" {
   export interface DefineLocaleMessage extends MessageSchema {}
 }
 
+/** The Windows edition has its own name. Messages keep the original name so they stay shared with it. */
+function productName<T>(translated: T): T {
+  if (!IS_WINDOWS || typeof translated !== "string") return translated;
+  return translated.replaceAll("Lian Li Linux", "Lian Li DM") as T;
+}
+
 export const i18n = createI18n<[MessageSchema], AppLocale, false>({
   legacy: false,
+  postTranslation: productName,
   locale: "en",
   fallbackLocale: "en",
   messages: { en, es, "zh-CN": zhCN },

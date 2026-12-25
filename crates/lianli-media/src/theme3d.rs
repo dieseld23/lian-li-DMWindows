@@ -454,6 +454,16 @@ fn list_nvidia_gpus(stop: Arc<AtomicBool>) -> Option<Receiver<Vec<SensorInfo>>> 
     }
 }
 
+/// Adapter and drive names stand in for the device folders Linux lists.
+#[cfg(windows)]
+fn sensor_devices() -> Vec<Vec<OsString>> {
+    [net_disk::interface_names(), net_disk::disk_names()]
+        .into_iter()
+        .map(|names| names.into_iter().map(OsString::from).collect())
+        .collect()
+}
+
+#[cfg(unix)]
 fn sensor_devices() -> Vec<Vec<OsString>> {
     ["/sys/class/hwmon", "/sys/class/net", "/sys/block"]
         .into_iter()

@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! Safe Rust wrapper around libevdi 1.14 (DisplayLink's virtual-DRM library).
 //!
 //! Scoped to what we need to drive a TURZX USB display: open/add a device

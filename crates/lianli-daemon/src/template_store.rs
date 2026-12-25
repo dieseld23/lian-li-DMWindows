@@ -4,9 +4,9 @@ use anyhow::{Context, Result};
 use lianli_shared::sensors::SensorInfo;
 use lianli_shared::template::LcdTemplate;
 use lianli_shared::ui_message::{UiError, UiMessage};
+#[cfg(test)]
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -24,11 +24,7 @@ pub fn templates_path_for(config_path: &Path) -> PathBuf {
 }
 
 pub fn read_user_templates(path: &Path) -> Result<Vec<LcdTemplate>> {
-    let file = match fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(path)
-    {
+    let file = match lianli_shared::platform::open_read_nonblocking(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error).with_context(|| format!("Reading {}", path.display())),

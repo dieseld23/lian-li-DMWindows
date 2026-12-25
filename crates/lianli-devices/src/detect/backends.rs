@@ -63,15 +63,39 @@ fn open_hidraw_device_strict(
                 port_numbers
             )
         })?;
+    #[cfg(windows)]
+    anyhow::ensure!(
+        usage_page.is_none()
+            || api
+                .device_list()
+                .filter(|other| {
+                    other.vendor_id() == vid
+                        && other.product_id() == pid
+                        && usage_page.is_none_or(|up| other.usage_page() == up)
+                })
+                .count()
+                == 1,
+        "Several identical {vid:04x}:{pid:04x} controllers are connected, which Windows cannot tell apart yet"
+    );
+    #[cfg(unix)]
     let path: std::ffi::OsString = {
         use std::os::unix::ffi::OsStrExt;
         std::ffi::OsStr::from_bytes(info.path().to_bytes()).to_os_string()
     };
+    #[cfg(windows)]
+    let path = std::ffi::OsString::from(info.path().to_string_lossy().into_owned());
     info.open_device(&api)
         .map(|d| (d, Some(path)))
         .map_err(|e| anyhow::anyhow!("hidraw open at requested topology {vid:04x}:{pid:04x}: {e}"))
 }
 
+/// Windows HID paths carry no port topology, so the caller rejects ambiguity.
+#[cfg(windows)]
+fn hidraw_matches_topology(_path: &std::ffi::CStr, _bus: u8, _ports: &[u8]) -> bool {
+    true
+}
+
+#[cfg(unix)]
 fn hidraw_matches_topology(path: &std::ffi::CStr, bus: u8, ports: &[u8]) -> bool {
     use std::os::unix::ffi::OsStrExt;
     let path = std::path::Path::new(std::ffi::OsStr::from_bytes(path.to_bytes()));
@@ -88,6 +112,7 @@ fn hidraw_matches_topology(path: &std::ffi::CStr, bus: u8, ports: &[u8]) -> bool
     )
 }
 
+#[cfg(unix)]
 fn topology_matches_sysfs(path: &str, topology: &str) -> bool {
     path.split('/')
         .rev()
@@ -445,7 +470,7 @@ pub fn open_usb_bulk_backend(det: &DetectedDevice) -> Result<RusbBulk> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::topology_matches_sysfs;
 

@@ -9,8 +9,10 @@ pub mod fonts;
 pub mod id;
 pub mod installation;
 pub mod ipc;
+pub mod local_socket;
 pub mod media;
 pub mod media_dependencies;
+pub mod platform;
 pub mod profile;
 pub mod rgb;
 pub mod screen;
@@ -23,3 +25,5 @@ pub mod systeminfo;
 pub mod template;
 pub mod theme3d;
 pub mod ui_message;
+#[cfg(windows)]
+pub mod windows_security;

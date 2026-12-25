@@ -4,11 +4,7 @@ use std::path::{Path, PathBuf};
 
 // Checks the opened descriptor since the path can be swapped, and a FIFO must not block shutdown.
 pub fn open_regular_file(path: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+    let file = crate::platform::open_read_nofollow(path)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,

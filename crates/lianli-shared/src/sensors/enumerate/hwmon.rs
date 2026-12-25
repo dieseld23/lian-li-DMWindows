@@ -9,7 +9,9 @@
 //! The top-level `enumerate::enumerate_sensors()` orchestrator calls
 //! [`walk_hwmon`] for the hwmon portion of the bus.
 
-use crate::sensors::{PwmHeader, SensorInfo, SensorName, SensorSource, Unit};
+use crate::sensors::{PwmHeader, SensorInfo, Unit};
+#[cfg(unix)]
+use crate::sensors::{SensorName, SensorSource};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -18,6 +20,14 @@ use std::path::Path;
 /// `gpu_names` is the pre-computed `pci_id → friendly name` map produced by
 /// [`super::gpu::get_amd_gpu_names`]; pass an empty map if GPU lookup isn't
 /// needed.
+/// Windows has no hwmon tree. Its hardware sensors are listed here so every
+/// caller that walks hwmon sees them.
+#[cfg(windows)]
+pub fn walk_hwmon(_gpu_names: &HashMap<String, String>) -> Vec<SensorInfo> {
+    crate::sensors::windows::enumerate_cpu()
+}
+
+#[cfg(unix)]
 pub fn walk_hwmon(gpu_names: &HashMap<String, String>) -> Vec<SensorInfo> {
     let mut out = Vec::new();
     let mut mem_idx: usize = 0;

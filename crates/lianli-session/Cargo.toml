@@ -19,3 +19,7 @@ turbojpeg = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+
+[[bin]]
+name = "lianli-session"
+path = "src/entry.rs"

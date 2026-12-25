@@ -489,6 +489,7 @@ mod tests {
         assert!(cfg.theme3d_settings().is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn library_rejects_traversal_symlinks_mismatched_ids_and_oversized_files() {
         let root = tempfile::tempdir().unwrap();

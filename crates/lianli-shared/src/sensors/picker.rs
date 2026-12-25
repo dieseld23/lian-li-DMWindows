@@ -1,5 +1,6 @@
 use super::{NvidiaMetric, SensorCategory, SensorInfo, SensorSource, Unit};
 use crate::media::SensorSourceConfig;
+#[cfg(unix)]
 use std::path::Path;
 
 /// Picks the most likely "CPU control temp" sensor — k10temp's `Tctl` /
@@ -228,6 +229,17 @@ fn source_to_config(source: SensorSource) -> SensorSourceConfig {
     }
 }
 
+#[cfg(windows)]
+fn default_route_iface() -> Option<String> {
+    super::windows::net_disk::busiest_interface()
+}
+
+#[cfg(windows)]
+fn root_disk_device() -> Option<String> {
+    super::windows::net_disk::system_drive()
+}
+
+#[cfg(unix)]
 fn default_route_iface() -> Option<String> {
     let content = std::fs::read_to_string("/proc/net/route").ok()?;
     for line in content.lines().skip(1) {
@@ -242,6 +254,7 @@ fn default_route_iface() -> Option<String> {
     None
 }
 
+#[cfg(unix)]
 fn root_disk_device() -> Option<String> {
     let mounts = std::fs::read_to_string("/proc/mounts").ok()?;
     let mut root_dev: Option<String> = None;

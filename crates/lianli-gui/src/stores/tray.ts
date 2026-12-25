@@ -110,6 +110,8 @@ export const useTrayStore = defineStore("tray", () => {
     const unlisten: UnlistenFn[] = [];
     try {
       unlisten.push(await listen("tray://shown", () => setHidden(false)));
+      // Sent on Windows when minimizing moves the window to the notification area.
+      unlisten.push(await listen("tray://hidden", () => setHidden(true)));
       unlisten.push(
         await listen("tray://quit", () => {
           quitRequested.value += 1;

@@ -55,13 +55,29 @@ impl Clients {
 impl Drop for Clients {
     fn drop(&mut self) {
         for (stream, _) in &self.0 {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+            interrupt(stream);
         }
         for (_, client) in self.0.drain(..) {
             if client.join().is_err() {
                 warn!("OpenRGB client worker panicked during shutdown");
             }
         }
+    }
+}
+
+/// Wakes any thread blocked reading or writing `stream`.
+pub(super) fn interrupt(stream: &TcpStream) {
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    // Winsock leaves a receive that is already blocked pending after a
+    // shutdown, so it is cancelled as well. Every handle to the socket
+    // shares the pending operations.
+    #[cfg(windows)]
+    unsafe {
+        use std::os::windows::io::AsRawSocket;
+        windows_sys::Win32::System::IO::CancelIoEx(
+            stream.as_raw_socket() as windows_sys::Win32::Foundation::HANDLE,
+            std::ptr::null(),
+        );
     }
 }
 
@@ -1028,7 +1044,12 @@ mod tests {
         let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
         let worker = thread::spawn(move || {
             ready_tx.send(()).unwrap();
-            assert_eq!(reader.read(&mut [0u8; 1]).unwrap(), 0);
+            let woken = reader.read(&mut [0u8; 1]);
+            #[cfg(unix)]
+            assert_eq!(woken.unwrap(), 0);
+            // Winsock reports the cancelled receive as an error.
+            #[cfg(windows)]
+            assert!(!matches!(woken, Ok(1..)));
             done_tx.send(()).unwrap();
         });
         ready_rx.recv_timeout(Duration::from_secs(1)).unwrap();

@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+#[cfg(any(unix, test))]
 const SAMPLE_TOLERANCE: Duration = Duration::from_millis(25);
 const RESUME_THRESHOLD: Duration = Duration::from_millis(500);
 const USB_SETTLE: Duration = Duration::from_secs(2);
@@ -65,6 +66,12 @@ impl ResumeDetector {
     }
 }
 
+#[cfg(windows)]
+fn suspend_offset() -> Option<Duration> {
+    lianli_shared::platform::suspended_time()
+}
+
+#[cfg(unix)]
 fn clock_time(clock: libc::clockid_t) -> Option<Duration> {
     let mut time = libc::timespec {
         tv_sec: 0,
@@ -80,6 +87,7 @@ fn clock_time(clock: libc::clockid_t) -> Option<Duration> {
     ))
 }
 
+#[cfg(unix)]
 fn suspend_offset() -> Option<Duration> {
     let before = clock_time(libc::CLOCK_MONOTONIC)?;
     let boot = clock_time(libc::CLOCK_BOOTTIME)?;
@@ -87,6 +95,7 @@ fn suspend_offset() -> Option<Duration> {
     sample_offset(before, boot, after)
 }
 
+#[cfg(any(unix, test))]
 fn sample_offset(before: Duration, boot: Duration, after: Duration) -> Option<Duration> {
     let span = after.checked_sub(before)?;
     if span > SAMPLE_TOLERANCE {

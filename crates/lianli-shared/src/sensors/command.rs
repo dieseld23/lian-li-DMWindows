@@ -1,10 +1,16 @@
 use super::SensorReading;
 use anyhow::{ensure, Context, Result};
 use std::collections::HashMap;
-use std::io::{ErrorKind, Read};
+#[cfg(unix)]
+use std::io::ErrorKind;
+use std::io::Read;
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
+use std::process::Child;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -13,6 +19,14 @@ use std::time::{Duration, Instant};
 const OUTPUT_LIMIT: usize = 8192;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(1);
 const INTEREST_TTL: Duration = Duration::from_secs(15);
+
+static COMMANDS_FORBIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// Stops this process from running sensor scripts. A daemon with more rights
+/// than the clients that configure it must not run their commands.
+pub fn forbid_commands() {
+    COMMANDS_FORBIDDEN.store(true, Ordering::Relaxed);
+}
 
 pub struct CommandSampler {
     state: Arc<SamplerState>,
@@ -172,10 +186,12 @@ fn sample_commands(state: Arc<SamplerState>) {
 }
 
 pub(super) fn reading(script: &str, stop: &AtomicBool) -> Result<SensorReading> {
+    ensure!(
+        !COMMANDS_FORBIDDEN.load(Ordering::Relaxed),
+        "Sensor commands are disabled while the daemon runs with administrator rights"
+    );
     let observed_at = Instant::now();
-    let mut command = Command::new("sh");
-    command.args(["-c", script]);
-    let output = output_until(command, COMMAND_TIMEOUT, stop)?;
+    let output = output_until(shell(script), COMMAND_TIMEOUT, stop)?;
     let text = std::str::from_utf8(&output).context("Sensor output is not UTF-8")?;
     let value: f32 = text
         .split_whitespace()
@@ -194,6 +210,93 @@ pub(super) fn output_cancellable(command: Command, stop: &AtomicBool) -> Result<
     output_until(command, COMMAND_TIMEOUT, stop)
 }
 
+#[cfg(unix)]
+fn shell(script: &str) -> Command {
+    let mut command = Command::new("sh");
+    command.args(["-c", script]);
+    command
+}
+
+#[cfg(windows)]
+fn shell(script: &str) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new("cmd");
+    command.arg("/C").raw_arg(script);
+    command
+}
+
+#[cfg(windows)]
+fn output_until(mut command: Command, timeout: Duration, stop: &AtomicBool) -> Result<Vec<u8>> {
+    use std::os::windows::process::CommandExt;
+    use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    ensure!(!stop.load(Ordering::Relaxed), "Sensor command cancelled");
+    let job = crate::platform::KillOnDropJob::new().context("Creating sensor command job")?;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .context("Starting sensor command")?;
+    if let Err(error) = job.assign(&child) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error).context("Containing sensor command");
+    }
+    let mut pipe = child.stdout.take().unwrap();
+    let (sender, receiver) = sync_channel::<std::io::Result<Vec<u8>>>(4);
+    // Detached: it ends at pipe EOF, which terminating the job forces, or
+    // when the receiver is dropped.
+    std::thread::spawn(move || loop {
+        let mut buffer = [0; 1024];
+        let chunk = match pipe.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(length) => Ok(buffer[..length].to_vec()),
+            Err(error) => Err(error),
+        };
+        let failed = chunk.is_err();
+        if sender.send(chunk).is_err() || failed {
+            break;
+        }
+    });
+    let deadline = Instant::now() + timeout;
+    let mut output = Vec::new();
+    let mut capture = || -> Result<()> {
+        loop {
+            ensure!(!stop.load(Ordering::Relaxed), "Sensor command cancelled");
+            let now = Instant::now();
+            ensure!(now < deadline, "Sensor command timed out");
+            let wait = Duration::from_millis(25).min(deadline.saturating_duration_since(now));
+            match receiver.recv_timeout(wait) {
+                Ok(Ok(chunk)) => {
+                    ensure!(
+                        output.len() + chunk.len() <= OUTPUT_LIMIT,
+                        "Sensor command output exceeds 8 KiB"
+                    );
+                    output.extend_from_slice(&chunk);
+                }
+                Ok(Err(error)) => return Err(error).context("Reading sensor command output"),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    if let Some(status) = child.try_wait().context("Inspecting sensor command")? {
+                        ensure!(status.success(), "Sensor command failed: {status}");
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(5).min(wait));
+                }
+            }
+        }
+    };
+    let result = capture();
+    job.terminate();
+    let _ = child.kill();
+    let _ = child.wait();
+    result.map(|()| output)
+}
+
+#[cfg(unix)]
 fn output_until(mut command: Command, timeout: Duration, stop: &AtomicBool) -> Result<Vec<u8>> {
     ensure!(!stop.load(Ordering::Relaxed), "Sensor command cancelled");
     let parent = std::process::id() as libc::pid_t;
@@ -273,8 +376,10 @@ fn output_until(mut command: Command, timeout: Duration, stop: &AtomicBool) -> R
     }
 }
 
+#[cfg(unix)]
 struct CommandProcess(Option<Child>);
 
+#[cfg(unix)]
 impl CommandProcess {
     fn exited(&self) -> Result<bool> {
         let mut status: libc::siginfo_t = unsafe { std::mem::zeroed() };
@@ -304,6 +409,7 @@ impl CommandProcess {
     }
 }
 
+#[cfg(unix)]
 impl Drop for CommandProcess {
     fn drop(&mut self) {
         if self.0.is_some() {
@@ -312,15 +418,49 @@ impl Drop for CommandProcess {
     }
 }
 
-#[cfg(test)]
-mod tests {
+#[cfg(all(test, windows))]
+mod windows_tests {
     use super::*;
 
-    fn shell(script: &str) -> Command {
-        let mut command = Command::new("sh");
-        command.args(["-c", script]);
-        command
+    #[test]
+    fn sensor_commands_return_output_and_reject_failures() {
+        assert_eq!(output(shell("echo 42")).unwrap(), b"42\r\n");
+        assert!(output(shell("exit 3")).is_err());
+        let reading = reading("echo 41.5", &AtomicBool::new(false)).unwrap();
+        assert_eq!(reading.value, 41.5);
     }
+
+    #[test]
+    fn stuck_commands_and_their_children_have_bounded_lifetimes() {
+        for script in ["ping -n 30 127.0.0.1 >NUL", "cmd /C ping -n 30 127.0.0.1"] {
+            let started = Instant::now();
+            let error = output_until(
+                shell(script),
+                Duration::from_millis(150),
+                &AtomicBool::new(false),
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("timed out"), "{error}");
+            assert!(started.elapsed() < Duration::from_secs(2));
+        }
+        assert!(output_until(
+            shell("ping -n 30 127.0.0.1 >NUL"),
+            Duration::from_secs(1),
+            &AtomicBool::new(true)
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn oversized_output_is_rejected() {
+        let error = output(shell("for /L %i in (1,1,2000) do @echo 0123456789")).unwrap_err();
+        assert!(error.to_string().contains("8 KiB"), "{error}");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
 
     #[test]
     fn command_sampler_reads_without_waiting_for_processes_and_stops_cleanly() {

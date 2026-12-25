@@ -13,6 +13,7 @@ import LcdConfigCard from "@/components/lcd/LcdConfigCard.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import MediaAccessNotice from "@/components/lcd/MediaAccessNotice.vue";
 import ManagedMediaImport from "@/components/lcd/ManagedMediaImport.vue";
+import { IS_WINDOWS } from "@/utils/platform";
 import StartupImageDialog from "@/components/lcd/StartupImageDialog.vue";
 
 const config = useConfigStore();
@@ -157,12 +158,13 @@ function addLcd(deviceId: string) {
   <div class="page lcd-page">
     <MediaAccessNotice :lcds="entries" :templates="selectedTemplates" @issues="(v) => accessIssues = v">
       <template #actions>
-        <n-button v-if="!accessIssues && !importActive" size="tiny" quaternary @click="copiesOpen = !copiesOpen">
+        <n-button v-if="!IS_WINDOWS && !accessIssues && !importActive" size="tiny" quaternary @click="copiesOpen = !copiesOpen">
           {{ copiesOpen ? t("lcd.page.hideCopies") : t("lcd.page.manageCopies") }}
         </n-button>
       </template>
     </MediaAccessNotice>
     <ManagedMediaImport
+      v-if="!IS_WINDOWS"
       v-show="showCopies"
       :lcds="entries"
       :templates="selectedTemplates"

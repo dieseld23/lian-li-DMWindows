@@ -1,12 +1,11 @@
 use anyhow::{ensure, Context, Result};
 use lianli_shared::backups::{BackupEntry, BackupPreview, BackupTarget};
+use lianli_shared::platform::PinnedDirectory;
 use lianli_shared::ui_message::{UiError, UiMessage, UiText};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Read;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -55,16 +54,12 @@ fn parent(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-fn directory(path: &Path) -> Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)
-        .context("Opening backup directory")
+fn directory(path: &Path) -> Result<PinnedDirectory> {
+    PinnedDirectory::open(path).context("Opening backup directory")
 }
 
-fn pinned_path(directory: &File, filename: &std::ffi::OsStr) -> PathBuf {
-    PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())).join(filename)
+fn pinned_path(directory: &PinnedDirectory, filename: &std::ffi::OsStr) -> PathBuf {
+    directory.path().join(filename)
 }
 
 fn open_backup(path: &Path) -> Result<File> {
@@ -73,11 +68,7 @@ fn open_backup(path: &Path) -> Result<File> {
         &directory,
         path.file_name().context("Backup has no filename")?,
     );
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)
-        .context("Opening backup")
+    lianli_shared::platform::open_path_nofollow(&path).context("Opening backup")
 }
 
 pub fn list(locations: &Locations) -> Result<Vec<BackupEntry>> {
@@ -92,8 +83,7 @@ pub fn list(locations: &Locations) -> Result<Vec<BackupEntry>> {
     let profiles = parent(&locations.config).join("profiles");
     match directory(&profiles) {
         Ok(directory) => {
-            let path = format!("/proc/self/fd/{}", directory.as_raw_fd());
-            for (index, entry) in fs::read_dir(path)?.enumerate() {
+            for (index, entry) in fs::read_dir(directory.path())?.enumerate() {
                 ensure!(
                     index < 512,
                     keyed(
@@ -204,7 +194,7 @@ pub fn preview_record(
         metadata.len() <= MAX_BYTES as u64,
         keyed("status.backups.tooLarge", "Backup exceeds 16 MiB")
     );
-    let file = File::open(format!("/proc/self/fd/{}", pinned.as_raw_fd()))?;
+    let file = lianli_shared::platform::reopen_for_read(&pinned)?;
     let mut bytes = Vec::new();
     file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?;
     ensure!(
@@ -329,7 +319,7 @@ pub(crate) fn read_bytes(path: &Path) -> Result<Vec<u8>> {
         keyed("status.backups.stateTooLarge", "State exceeds 16 MiB")
     );
     let mut bytes = Vec::new();
-    File::open(format!("/proc/self/fd/{}", file.as_raw_fd()))?
+    lianli_shared::platform::reopen_for_read(&file)?
         .take(MAX_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     ensure!(
@@ -383,6 +373,7 @@ pub(crate) fn validate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     fn locations(root: &Path) -> Locations {
@@ -425,6 +416,7 @@ mod tests {
         .is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn preview_rejects_symlinks_special_files_and_oversize_before_reading() {
         let root = tempfile::tempdir().unwrap();
