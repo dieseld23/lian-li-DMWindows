@@ -340,4 +340,22 @@ mod tests {
         ));
         assert!(!state.lock().openrgb_retry_pending);
     }
+
+    #[test]
+    fn telemetry_reports_a_new_config_revision_after_each_ipc_config_write() {
+        let root = tempfile::tempdir().unwrap();
+        let state = Arc::new(Mutex::new(crate::ipc::DaemonState::new(
+            root.path().join("config.json"),
+        )));
+        let revision = || match get_telemetry(&state) {
+            IpcResponse::Ok { data } => data["config_revision"].as_u64(),
+            IpcResponse::Error { message, .. } => panic!("{message}"),
+        };
+        let first = revision().expect("telemetry carries the config revision");
+        state.lock().store_ipc_config(Default::default());
+        let second = revision().unwrap();
+        assert_ne!(second, first);
+        state.lock().store_ipc_config(Default::default());
+        assert_ne!(revision().unwrap(), second);
+    }
 }

@@ -167,6 +167,7 @@ impl DaemonState {
     pub(crate) fn store_ipc_config(&mut self, config: AppConfig) {
         self.config = Some(config);
         self.config_revision = self.config_revision.wrapping_add(1);
+        self.telemetry.config_revision = self.config_revision;
     }
 
     /// Refuses a service copy taken before the latest IPC write, whose reload is still queued.

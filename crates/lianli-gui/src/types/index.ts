@@ -146,6 +146,7 @@ export interface TelemetrySnapshot {
   /** Active pixel cleaner sessions keyed by target ID, card index, or "all" for multi-LCD concurrency. */
   pixel_clean_statuses?: Record<string, PixelCleanStatus>;
   unresponsive_dongle?: WirelessDongle | null;
+  config_revision?: number;
 }
 
 export type WirelessDongle = "transmitter" | "receiver";

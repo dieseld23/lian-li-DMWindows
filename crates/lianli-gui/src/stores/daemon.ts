@@ -55,6 +55,7 @@ export const useDaemonStore = defineStore("daemon", () => {
   const ready = ref(false);
   let wasConnected = false;
   let lastDeviceCount = -1;
+  let lastConfigRevision = 0;
 
   async function tick() {
     try {
@@ -84,10 +85,13 @@ export const useDaemonStore = defineStore("daemon", () => {
         const visible = result.devices.filter(
           (d) => !DONGLE_FAMILIES.includes(d.family),
         ).length;
-        if (!wasConnected || daemonChanged || visible !== lastDeviceCount) {
+        // The revision moves when any client writes the daemon's config, this app's own save included.
+        const configRevision = result.telemetry.config_revision ?? 0;
+        if (!wasConnected || daemonChanged || visible !== lastDeviceCount || configRevision !== lastConfigRevision) {
           await config.load({ keepDraft: true });
         }
         lastDeviceCount = visible;
+        lastConfigRevision = configRevision;
 
         if (config.config.thermal_alert.cpu.enabled || config.config.thermal_alert.gpu.enabled) {
           try {

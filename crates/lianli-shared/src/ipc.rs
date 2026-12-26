@@ -778,6 +778,9 @@ pub struct TelemetrySnapshot {
     /// A wireless dongle that stays present but did not recover after companion resets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unresponsive_dongle: Option<WirelessDongle>,
+    /// Changes on every config write over IPC, so a client can tell its copy is stale. Zero from daemons that predate it.
+    #[serde(default)]
+    pub config_revision: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
