@@ -232,6 +232,21 @@ fn restrict_privileged_daemon(system: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+// The wireless status reply is read in short timed chunks. At normal priority
+// CPU-bound programs delay those reads and the reply is lost.
+#[cfg(windows)]
+fn raise_process_priority() {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS,
+    };
+    if unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) } == 0 {
+        tracing::warn!(
+            error = %std::io::Error::last_os_error(),
+            "Could not raise the daemon priority. Wireless polling may fail under CPU load"
+        );
+    }
+}
+
 // Only Windows iterates. Unix replaces the process image instead.
 #[cfg_attr(unix, allow(clippy::never_loop))]
 pub(crate) fn run_daemon(launch: Launch) -> anyhow::Result<()> {
@@ -243,6 +258,8 @@ pub(crate) fn run_daemon(launch: Launch) -> anyhow::Result<()> {
     } = launch;
     #[cfg(windows)]
     restrict_privileged_daemon(system)?;
+    #[cfg(windows)]
+    raise_process_priority();
 
     let signals = service::SignalMonitor::new()?;
     let context = lianli_shared::installation::InstallationContext::detect();
