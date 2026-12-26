@@ -14,7 +14,7 @@ export function useSaveConfig() {
   const t = useTranslate();
 
   async function save(): Promise<boolean> {
-    if (saving.value || !config.dirty || !daemon.canWrite) return false;
+    if (saving.value || config.reverting || !config.dirty || !daemon.canWrite) return false;
     saving.value = true;
     try {
       const clean = await config.save();

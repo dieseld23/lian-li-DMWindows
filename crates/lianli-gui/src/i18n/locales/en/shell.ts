@@ -17,6 +17,11 @@ export default {
     closeBody: "Unsaved changes are lost if you close without saving. Lighting you previewed can stay on your devices until you save or the daemon restarts.",
     closeDiscard: "Close without saving",
     closeSave: "Save and close",
+    revert: "Revert",
+    revertHint: "Discard unsaved changes and reload the saved settings",
+    reverted: "Unsaved changes discarded",
+    revertFailed: "Could not load the saved settings. Your changes are still here.",
+    revertedLightingKept: "Unsaved changes discarded, but some lighting could not be restored. It stays as it is until you save or the daemon restarts.",
   },
   pageSubtitle: {
     devices: "Everything Lian Li Linux can see and control",

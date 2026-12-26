@@ -8,6 +8,7 @@ import { useDaemonStore } from "@/stores/daemon";
 import { useMotionStore } from "@/stores/motion";
 import { useTrayStore } from "@/stores/tray";
 import { useSaveConfig } from "@/composables/useSaveConfig";
+import { useRevertConfig } from "@/composables/useRevertConfig";
 import { useTranslate } from "@/i18n";
 
 const config = useConfigStore();
@@ -16,6 +17,7 @@ const tray = useTrayStore();
 const motion = useMotionStore();
 const t = useTranslate();
 const { saving, save } = useSaveConfig();
+const { reverting, revert } = useRevertConfig();
 
 const closeAsked = ref(false);
 let closeConfirmed = false;
@@ -135,7 +137,17 @@ onUnmounted(() => {
     <span class="dot" />
     <span class="text"><strong>{{ t("shell.unsaved.title") }}</strong> {{ t("shell.unsaved.body") }}</span>
     <span class="shortcut">{{ t("shell.unsaved.shortcut", { keys: "Ctrl+S" }) }}</span>
-    <n-button type="primary" size="small" :loading="saving" :disabled="saving || !daemon.canWrite" @click="save">
+    <n-button
+      secondary
+      size="small"
+      :loading="reverting"
+      :disabled="saving || reverting || !daemon.connected"
+      :title="t('shell.unsaved.revertHint')"
+      @click="revert"
+    >
+      {{ t("shell.unsaved.revert") }}
+    </n-button>
+    <n-button type="primary" size="small" :loading="saving" :disabled="saving || reverting || !daemon.canWrite" @click="save">
       {{ t("common.save") }}
     </n-button>
   </div>

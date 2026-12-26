@@ -20,6 +20,11 @@ const messages: typeof en = {
       "Si cierras sin guardar, perderás los cambios. La vista previa de iluminación puede permanecer activa en tus dispositivos hasta que guardes o se reinicie el servicio.",
     closeDiscard: "Cerrar sin guardar",
     closeSave: "Guardar y cerrar",
+    revert: "Revertir",
+    revertHint: "Descarta los cambios sin guardar y vuelve a cargar la configuración guardada",
+    reverted: "Cambios sin guardar descartados",
+    revertFailed: "No se pudo cargar la configuración guardada. Tus cambios siguen aquí.",
+    revertedLightingKept: "Se descartaron los cambios sin guardar, pero no se pudo restaurar parte de la iluminación. Permanecerá así hasta que guardes o se reinicie el servicio.",
   },
   pageSubtitle: {
     devices: "Todo lo que Lian Li Linux puede detectar y controlar",

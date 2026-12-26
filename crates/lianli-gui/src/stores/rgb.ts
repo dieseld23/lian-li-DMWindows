@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { useIpc } from "@/composables/useIpc";
 import { useDebounce } from "@/composables/useDebounce";
 import { useConfigStore } from "@/stores/config";
@@ -19,6 +19,17 @@ export const useRgbStore = defineStore("rgb", () => {
   // Pending (debounced) effect requests keyed by `${deviceId}:${zone}`.
   const pendingEffects = ref<Map<string, () => void>>(new Map());
   const directEdits = ref(0);
+
+  // Lighting already changed on the hardware ahead of a save, so a revert can send the saved state back.
+  const liveZones = new Map<string, [string, number]>();
+  const liveSync = new Set<string>();
+  const restores = ref(0);
+
+  function forgetLiveEdits() {
+    liveZones.clear();
+    liveSync.clear();
+  }
+  watch(() => config.dirty, (dirty) => { if (!dirty) forgetLiveEdits(); });
 
   /** Send a single SetRgbEffect now. */
   async function sendEffect(deviceId: string, zone: number, effect: RgbEffect) {
@@ -43,14 +54,20 @@ export const useRgbStore = defineStore("rgb", () => {
     flush();
   }
 
-  /** Send the full per-zone direct LED buffer. */
-  async function sendDirect(deviceId: string, zone: number, colors: RGB[]) {
+  async function requestDirect(deviceId: string, zone: number, colors: RGB[]) {
     await ipc.request("SetRgbDirect", { device_id: deviceId, zone, colors });
     directEdits.value += 1;
   }
 
+  /** Send the full per-zone direct LED buffer. */
+  async function sendDirect(deviceId: string, zone: number, colors: RGB[]) {
+    liveZones.set(`${deviceId}\n${zone}`, [deviceId, zone]);
+    await requestDirect(deviceId, zone, colors);
+  }
+
   /** Set a single LED by index. */
   async function setLedColor(deviceId: string, zone: number, ledIndex: number, color: RGB) {
+    liveZones.set(`${deviceId}\n${zone}`, [deviceId, zone]);
     await ipc.request("SetLedColor", { device_id: deviceId, zone, led_index: ledIndex, color });
     directEdits.value += 1;
   }
@@ -60,8 +77,44 @@ export const useRgbStore = defineStore("rgb", () => {
     return ipc.request<RGB[]>("GetZoneColors", { device_id: deviceId, zone });
   }
 
-  async function setMbSync(deviceId: string, enabled: boolean) {
+  async function requestMbSync(deviceId: string, enabled: boolean) {
     await ipc.request("SetMbRgbSync", { device_id: deviceId, enabled });
+  }
+
+  async function setMbSync(deviceId: string, enabled: boolean) {
+    liveSync.add(deviceId);
+    await requestMbSync(deviceId, enabled);
+  }
+
+  function liveEdits() {
+    return { zones: [...liveZones.values()], sync: [...liveSync] };
+  }
+
+  /**
+   * Sends the saved lighting for edits that reached the hardware before a
+   * save. Call it once the config store holds the saved config again.
+   * Resolves false when a device refused.
+   */
+  async function restoreSaved(edits: ReturnType<typeof liveEdits>): Promise<boolean> {
+    const devices = config.config.rgb?.devices ?? [];
+    let restored = true;
+    const attempt = (request: Promise<void>) => request.catch(() => { restored = false; });
+    for (const deviceId of edits.sync) {
+      const saved = devices.find((device) => device.device_id === deviceId);
+      await attempt(requestMbSync(deviceId, saved?.mb_rgb_sync ?? false));
+    }
+    for (const [deviceId, zone] of edits.zones) {
+      const saved = devices
+        .find((device) => device.device_id === deviceId)
+        ?.zones.find((entry) => entry.zone_index === zone)?.effect;
+      if (!saved) continue;
+      await attempt(saved.mode === "Direct" && saved.colors.length
+        ? requestDirect(deviceId, zone, saved.colors)
+        : sendEffect(deviceId, zone, saved));
+    }
+    forgetLiveEdits();
+    restores.value += 1;
+    return restored;
   }
 
   async function setFanDirection(
@@ -110,6 +163,9 @@ export const useRgbStore = defineStore("rgb", () => {
     setLedColor,
     getZoneColors,
     setMbSync,
+    liveEdits,
+    restoreSaved,
+    restores,
     setFanDirection,
     savePreset,
     applyPreset,

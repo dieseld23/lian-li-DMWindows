@@ -455,3 +455,18 @@ Smaller findings from the same run:
   through IPC on the installed service: a 15-minute session prepared,
   activated, reported itself active on the HydroShift screen and stopped on
   request. What the screen showed during the run was not observed.
+
+## Revert button (2026-12-26)
+
+The unsaved-changes bar has a Revert button beside Save. It reloads the
+daemon's saved config and drops the draft on every page. Edits that reached
+hardware before a save (per-LED painting and the motherboard sync switch) are
+followed by the saved lighting being sent back to those devices.
+
+Verified in the installed app: a draft frame rate and an added fan curve were
+discarded, the bar and the sidebar marker cleared, and the daemon's config was
+unchanged afterwards. Not verified: the lighting being sent back on real
+devices, and the Spanish and Chinese wording by a speaker.
+
+The app does not reload the config when another client changes it, so a save
+from a window opened earlier overwrites that change.

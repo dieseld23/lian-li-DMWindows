@@ -19,6 +19,11 @@ const messages: typeof en = {
     closeBody: "如果不保存就关闭，未保存的更改将丢失。你预览过的灯效可能会保留在设备上，直到你保存或守护进程重启。",
     closeDiscard: "不保存并关闭",
     closeSave: "保存并关闭",
+    revert: "还原",
+    revertHint: "放弃未保存的更改并重新加载已保存的设置",
+    reverted: "已放弃未保存的更改",
+    revertFailed: "无法加载已保存的设置。你的更改仍然保留。",
+    revertedLightingKept: "已放弃未保存的更改，但部分灯效无法恢复。它会保持现状，直到你保存或守护进程重启。",
   },
   pageSubtitle: {
     devices: "Lian Li Linux 能识别和控制的所有设备",

@@ -64,7 +64,7 @@ async function loadLedColors() {
 }
 
 watch(
-  () => [isDirect.value, canEditLeds.value, ledCount.value, props.zoneIndex] as const,
+  () => [isDirect.value, canEditLeds.value, ledCount.value, props.zoneIndex, rgb.restores] as const,
   () => void loadLedColors(),
   { immediate: true },
 );

@@ -57,6 +57,7 @@ export const useConfigStore = defineStore("config", () => {
   const dirty = ref(false);
   const dirtyPages = ref<string[]>([]);
   const loaded = ref(false);
+  const reverting = ref(false);
 
   const rgbCaps = ref<RgbDeviceCapabilities[]>([]);
   const sensors = ref<SensorInfo[]>([]);
@@ -111,6 +112,18 @@ export const useConfigStore = defineStore("config", () => {
     presets.value = pres ?? [];
     pwmHeaders.value = pwm ?? [];
     loaded.value = true;
+  }
+
+  /** Drops the draft for the daemon's saved config. Resolves false when the daemon could not be read. */
+  async function revert(): Promise<boolean> {
+    if (reverting.value) return false;
+    reverting.value = true;
+    try {
+      await load();
+      return !dirty.value;
+    } finally {
+      reverting.value = false;
+    }
   }
 
   async function refreshTemplates() {
@@ -278,6 +291,7 @@ export const useConfigStore = defineStore("config", () => {
     dirty,
     dirtyPages,
     loaded,
+    reverting,
     rgbCaps,
     sensors,
     templates,
@@ -291,6 +305,7 @@ export const useConfigStore = defineStore("config", () => {
     markDirty,
     replace,
     load,
+    revert,
     refreshTemplates,
     save,
     registerFlush,
