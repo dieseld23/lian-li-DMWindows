@@ -396,3 +396,62 @@ Smaller findings from the same run:
   75 °C. The reading was not cross-checked against another tool.
 - The app cannot read the service's log, so a diagnostic export on Windows
   cannot include it.
+
+## App fixes after first real use (2026-12-26 UTC)
+
+- **Curve without a sensor ran fans at full speed.** A curve with no source
+  fell back to a Linux shell command for thermal zone 0, which gives no
+  reading on Windows, so the fail-safe held every fan on it at 100%. On
+  Windows the default is now the CPU temperature
+  (`FanCurve::effective_source`), mirrored in the app, with its own wording in
+  all three languages. Verified on the installed service: the same curve read
+  44 °C and the fans fell from about 2300 to 520–600 rpm. Without a readable
+  CPU temperature (no PawnIO, or an Intel CPU) the default still has no
+  reading and the fail-safe still applies.
+- **No tray icon.** The icon only appeared with "Keep running in the tray when
+  closed" on, which defaulted to off. It now defaults to on for Windows until
+  the user changes it. Verified: the icon is in the taskbar notification area
+  with the app open. Its accessible name showed both the offline and the
+  connected tooltip, which was not investigated.
+- Still not built: starting the app with Windows.
+- The "Custom command" box on the Fans page still shows a Linux example, and
+  commands do not run under the Windows service.
+
+- **HydroShift screen showed wrong colours, blank or overlapping pictures.**
+  The pictures were correct: the JPEG the daemon builds is byte-identical on
+  Windows and Linux, and the report sizes match the device descriptor (64,
+  512 and 1024 bytes with the id byte). The cause is delivery speed. A
+  1024-byte report completes in about 0.25 ms on Windows, and at that rate
+  the panel drops packets of a multi-packet frame and draws only part of it.
+  A small solid-colour frame (5 packets) then shows a wrong flat colour, and
+  a larger picture shows blank, bars or the previous picture underneath.
+  Test cards sent with 3 ms between packets drew whole; the same cards sent
+  unpaced overlapped. The daemon now waits 3 ms between the packets of one
+  transfer on Windows (`PACKET_GAP` in `hydroshift_lcd/controller.rs`). The
+  frame rate told to the panel (10 to 24) made no difference once packets
+  were paced, and neither did chroma subsampling or quality.
+- Cost of the gap: a 17-packet picture takes about 50 ms to send, so JPEG
+  playback on this screen tops out near 10 to 20 frames a second depending on
+  picture size. Gaps under 3 ms were not tried. H.264 playback, which uses
+  the same packet loops, was not tested.
+- The panel sends no reply to a JPEG frame on this firmware (V3.0C.013, 1.3),
+  so a dropped packet cannot be detected from the host.
+- One test card showed a green cast (black drawn green, white drawn
+  lavender) while the others were correct. It did not come back: cards sent
+  after an LCD control command in mode 1 and in mode 4, both at brightness
+  100, had correct colours. A card sent by the installed service was read on
+  the screen with no colour complaint, which is weaker evidence. The cause is
+  unknown.
+- The rotation byte of the LCD control command (values 0, 1 and 3 tried in
+  mode 1) did not turn JPEG frames on this firmware. Pictures are turned by
+  the daemon before sending, through the screen's Orientation setting. On the
+  test machine's pump head mounting the upright setting is 270. A CPU
+  temperature gauge sent by the installed service at 270 was confirmed on the
+  screen.
+
+- **Pixel cleaner failed with "os error 3".** Its session id was read from
+  `/dev/urandom`. On Windows it now comes from the system random generator
+  (`random_bytes` in the daemon's `service/pixel_cleaner.rs`). Verified
+  through IPC on the installed service: a 15-minute session prepared,
+  activated, reported itself active on the HydroShift screen and stopped on
+  request. What the screen showed during the run was not observed.
