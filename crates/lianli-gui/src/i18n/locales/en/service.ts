@@ -184,6 +184,7 @@ export default {
     reviewTitle: "Review diagnostic report",
     snapshotNote: "This is the exact snapshot that will be saved. Recheck Installation Health and generate another preview for newer results.",
     noLogs: "No usable daemon logs were found. Check the log source and journal access, or choose a saved log. Logs are required to save.",
+    noLogsWindows: "No usable daemon logs were found. Check that the Lian Li DM Daemon service is running and try again, or choose a saved log. Logs are required to save.",
     saveJson: "Save JSON…",
   },
   desktopStream: {

@@ -278,6 +278,8 @@ pub enum IpcRequest {
         config: Box<RgbDeviceConfig>,
     },
     Ping,
+    /// The newest lines of the log file this daemon writes, for a diagnostic export.
+    GetDaemonLog,
     GetDaemonInfo,
     GetInstallationHealth,
     SetLcdBrightness {
@@ -363,6 +365,7 @@ impl IpcRequest {
             | Self::RenderSensorPreview { .. }
             | Self::RenderRgbPreview { .. }
             | Self::Ping
+            | Self::GetDaemonLog
             | Self::GetDaemonInfo
             | Self::GetInstallationHealth
             | Self::GetChannel

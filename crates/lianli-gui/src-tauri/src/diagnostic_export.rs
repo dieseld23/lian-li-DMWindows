@@ -14,6 +14,8 @@ use std::time::Duration;
 use tauri_plugin_dialog::DialogExt;
 
 const MAX_BYTES: usize = 128 * 1024;
+#[cfg(windows)]
+const MAX_DAEMON_LOG_LINES: usize = 100;
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static PREVIEW: Mutex<Option<Preview>> = Mutex::new(None);
@@ -297,9 +299,7 @@ fn start(input: Input, saved: Option<std::path::PathBuf>) -> Result<Preview> {
             input.log_source = Some(source);
             let logs = match saved {
                 Some(path) => saved_logs(&path),
-                None => {
-                    lianli_control::diagnostic_logs::read(&InstallationContext::detect(), source)
-                }
+                None => daemon_logs(source),
             };
             let can_save = usable_logs(&logs);
             let _ = sender.send(summary(&input, Some(logs)).map(|text| (text, can_save)));
@@ -319,6 +319,17 @@ fn start(input: Input, saved: Option<std::path::PathBuf>) -> Result<Preview> {
     };
     *PREVIEW.lock().unwrap_or_else(|error| error.into_inner()) = Some(preview.clone());
     Ok(preview)
+}
+
+fn daemon_logs(source: LogSource) -> Result<Vec<String>> {
+    // Only administrators can read the Windows service's log file, so the daemon is asked first.
+    #[cfg(windows)]
+    if let Ok(lines) = crate::ipc::request("GetDaemonLog", serde_json::Value::Null)
+        .and_then(|data| serde_json::from_value::<Vec<String>>(data).map_err(|e| e.to_string()))
+    {
+        return Ok(lines.into_iter().take(MAX_DAEMON_LOG_LINES).collect());
+    }
+    lianli_control::diagnostic_logs::read(&InstallationContext::detect(), source)
 }
 
 fn usable_logs(logs: &Result<Vec<String>>) -> bool {

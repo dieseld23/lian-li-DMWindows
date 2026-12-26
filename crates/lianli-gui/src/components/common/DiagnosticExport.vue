@@ -5,6 +5,7 @@ import { useMessage } from "naive-ui";
 import { useInstallationStore } from "@/stores/installation";
 import { useDaemonStore } from "@/stores/daemon";
 import { useTranslate } from "@/i18n";
+import { IS_WINDOWS } from "@/utils/platform";
 
 const t = useTranslate();
 const installation = useInstallationStore();
@@ -63,7 +64,7 @@ async function save() {
 <template>
   <n-card :title="t('service.diagnostics.title')">
     <p>{{ t("service.diagnostics.intro") }}</p>
-    <n-form-item :label="t('service.diagnostics.logSource')">
+    <n-form-item v-if="!IS_WINDOWS" :label="t('service.diagnostics.logSource')">
       <n-select :value="logSource ?? 'auto'" :options="options" :disabled="loading || saving" @update:value="logSource = $event" />
     </n-form-item>
     <p>{{ t("service.diagnostics.logsHint") }}</p>
@@ -75,7 +76,7 @@ async function save() {
     <n-modal v-model:show="show" preset="card" :title="t('service.diagnostics.reviewTitle')" class="diagnostic-preview" :mask-closable="!saving" :closable="!saving">
       <p>{{ t("service.diagnostics.snapshotNote") }}</p>
       <n-alert v-if="preview && !preview.can_save" type="error">
-        {{ t("service.diagnostics.noLogs") }}
+        {{ t(IS_WINDOWS ? "service.diagnostics.noLogsWindows" : "service.diagnostics.noLogs") }}
       </n-alert>
       <n-button v-if="preview && !preview.can_save" type="primary" class="saved-log-button" :disabled="loading || saving" @click="prepare(true)">{{ t("service.diagnostics.chooseSavedLog") }}</n-button>
       <n-input :value="preview?.text ?? ''" type="textarea" readonly :autosize="{ minRows: 12, maxRows: 24 }" />

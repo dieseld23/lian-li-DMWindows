@@ -99,6 +99,25 @@ pub fn ping() -> IpcResponse {
     IpcResponse::ok(serde_json::json!("pong"))
 }
 
+/// The service log is readable only by administrators, so the app asks the daemon for it.
+pub fn daemon_log() -> IpcResponse {
+    #[cfg(windows)]
+    return daemon_log_from(crate::windows_service::log_path());
+    #[cfg(not(windows))]
+    IpcResponse::error("This daemon's log is in the system journal")
+}
+
+#[cfg(windows)]
+fn daemon_log_from(path: Option<&std::path::Path>) -> IpcResponse {
+    let Some(path) = path else {
+        return IpcResponse::error("This daemon was started from a console and keeps no log file");
+    };
+    match lianli_control::diagnostic_logs::read_file(path) {
+        Ok(lines) => IpcResponse::ok(lines),
+        Err(error) => IpcResponse::error(format!("{error:#}")),
+    }
+}
+
 pub fn daemon_info(state: &SharedState) -> IpcResponse {
     let (mut info, gate) = {
         let state = state.lock();
@@ -339,6 +358,30 @@ mod tests {
             IpcResponse::Error { .. }
         ));
         assert!(!state.lock().openrgb_retry_pending);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_daemon_log_request_returns_the_newest_lines_of_the_service_log() {
+        let root = tempfile::tempdir().unwrap();
+        let log = root.path().join("daemon.log");
+        let text: String = (1..=150)
+            .map(|line| format!("INFO line {line}\n"))
+            .collect();
+        std::fs::write(&log, text).unwrap();
+        let IpcResponse::Ok { data } = daemon_log_from(Some(&log)) else {
+            panic!("the service log should be readable");
+        };
+        let lines: Vec<String> = serde_json::from_value(data).unwrap();
+        assert_eq!(lines.len(), 100);
+        assert_eq!(lines.first().unwrap(), "INFO line 51");
+        assert_eq!(lines.last().unwrap(), "INFO line 150");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_daemon_that_writes_no_log_file_refuses_the_log_request() {
+        assert!(matches!(daemon_log_from(None), IpcResponse::Error { .. }));
     }
 
     #[test]

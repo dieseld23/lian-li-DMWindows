@@ -186,6 +186,7 @@ const messages: typeof en = {
     reviewTitle: "检查诊断报告",
     snapshotNote: "这就是将要保存的确切快照。如需更新的结果，请重新运行安装检查并重新生成预览。",
     noLogs: "未找到可用的守护进程日志。请检查日志来源和 journal 访问权限，或选择已保存的日志。必须包含日志才能保存。",
+    noLogsWindows: "未找到可用的守护进程日志。请确认 Lian Li DM Daemon 服务正在运行后重试，或选择已保存的日志。保存时必须包含日志。",
     saveJson: "保存 JSON…",
   },
   desktopStream: {

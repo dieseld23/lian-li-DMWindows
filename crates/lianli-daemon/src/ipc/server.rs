@@ -385,6 +385,7 @@ fn handle_request(
             UiMessage::new("daemon.serviceStop.credentialsRequired"),
         ),
         IpcRequest::Ping => super::system::ping(),
+        IpcRequest::GetDaemonLog => super::system::daemon_log(),
         IpcRequest::RetryOpenRgb => super::system::retry_openrgb(state, tx),
         IpcRequest::RetryMedia => super::system::retry_media(state, tx),
         IpcRequest::ClearStartupImageRecovery { device_id } => {

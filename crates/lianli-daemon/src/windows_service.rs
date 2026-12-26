@@ -105,6 +105,7 @@ fn serve() -> Result<()> {
     let state = lianli_shared::windows_security::secure_state_directory()
         .context("Preparing the protected daemon state directory")?;
     let log = open_log(&state.join("logs")).context("Opening the daemon log")?;
+    let _ = LOG_PATH.set(state.join("logs").join("daemon.log"));
     tracing_subscriber::fmt()
         .with_env_filter(crate::log_filter(&log_level))
         .with_ansi(false)
@@ -112,6 +113,13 @@ fn serve() -> Result<()> {
         .init();
     report(ServiceState::Running, 0, Duration::ZERO);
     crate::run_daemon(launch)
+}
+
+static LOG_PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// The log this process writes, when it runs as the service.
+pub(crate) fn log_path() -> Option<&'static std::path::Path> {
+    LOG_PATH.get().map(std::path::PathBuf::as_path)
 }
 
 /// Keeps the log of this start and of the one before it.

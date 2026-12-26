@@ -219,6 +219,7 @@ const messages: typeof en = {
       "Esta es la captura exacta que se guardará. Vuelve a comprobar el Estado de la instalación y genera otra vista previa para obtener resultados más recientes.",
     noLogs:
       "No se encontraron registros utilizables del daemon. Revisa el origen de registros y el acceso al journal, o elige un registro guardado. Se necesitan registros para guardar.",
+    noLogsWindows: "No se encontraron registros utilizables del servicio. Comprueba que el servicio Lian Li DM Daemon esté en ejecución y vuelve a intentarlo, o elige un registro guardado. Los registros son necesarios para guardar.",
     saveJson: "Guardar JSON…",
   },
   desktopStream: {

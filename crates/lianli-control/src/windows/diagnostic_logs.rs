@@ -22,10 +22,16 @@ pub fn read(_context: &InstallationContext, source: LogSource) -> Result<Vec<Str
     if !matches!(source, LogSource::SystemDaemon) {
         bail!("A daemon started from a console keeps no log. Save its output to a file and choose that file");
     }
-    let path = lianli_shared::platform::state_directory()
-        .join("logs")
-        .join("daemon.log");
-    let file = lianli_shared::platform::open_read_nofollow(&path).with_context(|| {
+    read_file(
+        &lianli_shared::platform::state_directory()
+            .join("logs")
+            .join("daemon.log"),
+    )
+}
+
+/// The newest lines of one service log file.
+pub fn read_file(path: &std::path::Path) -> Result<Vec<String>> {
+    let file = lianli_shared::platform::open_read_nofollow(path).with_context(|| {
         format!(
             "Cannot read {}. Only administrators may read the service log: run the app as administrator, or choose a saved copy",
             path.display()
