@@ -651,7 +651,14 @@ impl ServiceManager {
         let mut monitor = OperationMonitor::new()?;
         let startup = monitor.enter("startup");
         info!("=====================================================================");
-        info!("LIAN LI LINUX DAEMON");
+        info!(
+            "{}",
+            if cfg!(windows) {
+                "LIAN LI DM DAEMON"
+            } else {
+                "LIAN LI LINUX DAEMON"
+            }
+        );
         info!("=====================================================================");
 
         {

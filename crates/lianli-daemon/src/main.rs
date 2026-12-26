@@ -77,10 +77,21 @@ fn default_socket_path(system: bool) -> PathBuf {
 }
 
 #[derive(Parser, Debug)]
-#[command(
-    author,
-    version,
-    about = "Linux daemon for Lian Li fan control and LCD streaming"
+#[cfg_attr(
+    not(windows),
+    command(
+        author,
+        version,
+        about = "Linux daemon for Lian Li fan control and LCD streaming"
+    )
+)]
+#[cfg_attr(
+    windows,
+    command(
+        author,
+        version,
+        about = "Lian Li DM daemon: fan control and LCD streaming on Windows"
+    )
 )]
 struct Cli {
     /// Path to the configuration file
