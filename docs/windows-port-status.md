@@ -306,7 +306,7 @@ restored afterwards and read back identical.
   read 2300 rpm about eight seconds later.
 - The Windows test suite passes with the Linux fixes applied.
 
-Defect found and mitigated: **wireless fan control stalled under heavy CPU
+Defect found and fixed: **wireless fan control stalled under heavy CPU
 load.**
 
 - With all 16 threads busy, every status poll of the receiver dongle fails
@@ -344,10 +344,48 @@ load.**
   poll failed ("truncated GetDev response") in 180 s of load, readings stayed
   live, no group was dropped and the fan controller never waited for a
   device. Before the fix every loaded stretch failed repeatedly.
-- Still open: the timed 64-byte chunk read is the fragile part and can still
-  lose a poll. Reading the reply in one transfer would remove the timing
-  dependence, but it changes device read handling and needs hardware
-  validation. A game or other real sustained workload has not been tried.
+- One-transfer read tried and it does not fix the cause. With the status
+  poll reading the whole buffer in one transfer (uncommitted
+  `read_whole_checked`), 60 s of all-thread load at normal priority still
+  gave 11 good polls and 10 rejected, with the same missing head, and all
+  three groups were dropped once. At above-normal priority: 92 good, none
+  rejected.
+- The one-transfer read also slowed polling from about 544 ms to 651 ms per
+  cycle. The transfer asks for 512 bytes and waits out its 100 ms timeout, so
+  a page on the wire is shorter than 512 bytes. Rejected lengths of 320 and
+  384 bytes, missing exactly one or two 64-byte packets, point to 448.
+- Cause confirmed by a read-only probe of the receiver dongle with the
+  service stopped. A one-page reply is 448 bytes: a 4-byte header and ten
+  42-byte records padded to seven 64-byte packets. The dongle streams it at
+  about one packet per millisecond and does not hold it:
+
+  | Read started | Bytes received |
+  | --- | --- |
+  | Right after the write | 448, complete, 10 of 10 |
+  | 1 ms later | 448 or 384 |
+  | 2 ms later | 320 |
+  | 3 ms later | 192 to 256 |
+  | 4 ms later | 128 |
+  | 6 to 50 ms later | 64, the last packet only |
+  | Pending before the write | 448, complete, 10 of 10 |
+
+  A 448-byte read completes in under 5 ms. A 512-byte read waits out its
+  whole timeout.
+- This is device behaviour, so the same loss is possible on Linux whenever
+  the daemon is delayed between the write and the read. Not tested there.
+- Fixed on Windows: the status poll submits its read before it writes the
+  command (`RusbBulk::write_with_pending_read`, `pending_read.rs`) and asks
+  for exactly 448 bytes when one page is requested. Replies of more than one
+  page keep the 512-byte allowance and end by timeout, because their layout
+  could not be measured with three devices. Linux keeps the original read.
+- Probe under all-thread load, 150 polls each at normal priority: write then
+  read returned a complete reply 34 times, read pending first 150 times.
+- Service with the fix, 60 s of all-thread load each: 108 good polls and none
+  rejected at normal priority, 113 and none at above-normal. Poll cycle 531 ms
+  idle and 555 ms under load at normal priority, against 544 ms before.
+- The priority raise is no longer needed for this defect. It is still in
+  place, and its comment describes the earlier diagnosis.
+- A game or other real sustained workload has not been tried.
 - Not checked on Linux or against L-Connect.
 
 Smaller findings from the same run:
