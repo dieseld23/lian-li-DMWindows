@@ -30,10 +30,21 @@
 
 .PARAMETER Transcript
     File that receives a record of what the script did.
+
+.PARAMETER StopOnly
+    Stops the service so its files can be replaced, and does nothing else.
+    The setup program runs this before it copies files.
+
+.PARAMETER RegisterOnly
+    Registers and starts the service for files the setup program has already
+    copied to the install folder. Copies nothing and creates no shortcut.
 #>
+[CmdletBinding(DefaultParameterSetName = 'Copy')]
 param(
-    [Parameter(Mandatory)] [string] $Source,
-    [Parameter(Mandatory)] [string] $FfmpegBin,
+    [Parameter(Mandatory, ParameterSetName = 'Copy')] [string] $Source,
+    [Parameter(Mandatory, ParameterSetName = 'Copy')] [string] $FfmpegBin,
+    [Parameter(Mandatory, ParameterSetName = 'Stop')] [switch] $StopOnly,
+    [Parameter(Mandatory, ParameterSetName = 'Register')] [switch] $RegisterOnly,
     [string] $ImportSettings,
     [switch] $VendorServicesManual,
     [switch] $SelfTest,
@@ -75,10 +86,13 @@ function Show-DaemonLog {
 
 if ($Transcript) { Start-Transcript -Path $Transcript -Force | Out-Null }
 try {
-    foreach ($file in 'lianli-daemon.exe', 'lianli-gui.exe') {
-        if (-not (Test-Path (Join-Path $Source $file))) { throw "$file was not found in $Source." }
+    $copying = $PSCmdlet.ParameterSetName -eq 'Copy'
+    if ($copying) {
+        foreach ($file in 'lianli-daemon.exe', 'lianli-gui.exe') {
+            if (-not (Test-Path (Join-Path $Source $file))) { throw "$file was not found in $Source." }
+        }
+        if (-not (Test-Path (Join-Path $FfmpegBin 'ffmpeg.exe'))) { throw "ffmpeg.exe was not found in $FfmpegBin." }
     }
-    if (-not (Test-Path (Join-Path $FfmpegBin 'ffmpeg.exe'))) { throw "ffmpeg.exe was not found in $FfmpegBin." }
 
     $existing = Get-Service $ServiceName -ErrorAction SilentlyContinue
     if ($existing -and $existing.Status -ne 'Stopped') {
@@ -86,19 +100,30 @@ try {
         Stop-Service $ServiceName
         Wait-ServiceStatus 'Stopped' 60
     }
+    # A stopped service can still hold its program file for a moment.
+    Wait-Process -Name lianli-daemon -Timeout 20 -ErrorAction SilentlyContinue
     if (Get-Process lianli-daemon -ErrorAction SilentlyContinue) {
-        throw 'A lianli-daemon process is still running. Stop it, then run this script again.'
+        throw 'A lianli-daemon process is still running. Stop it, then try again.'
     }
-    Get-Process lianli-gui -ErrorAction SilentlyContinue | ForEach-Object {
-        throw 'The Lian Li DM app is open. Close it, then run this script again.'
+    if ($StopOnly) {
+        Write-Host "$ServiceName is stopped."
+        return
     }
 
-    Write-Host "Installing to $InstallDir"
-    New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    Copy-Item (Join-Path $Source 'lianli-daemon.exe'), (Join-Path $Source 'lianli-gui.exe') $InstallDir -Force
-    Get-ChildItem $FfmpegBin -File |
-        Where-Object { $_.Extension -eq '.dll' -or $_.Name -in 'ffmpeg.exe', 'ffprobe.exe' } |
-        Copy-Item -Destination $InstallDir -Force
+    if ($copying) {
+        Get-Process lianli-gui -ErrorAction SilentlyContinue | ForEach-Object {
+            throw 'The Lian Li DM app is open. Close it, then run this script again.'
+        }
+
+        Write-Host "Installing to $InstallDir"
+        New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+        Copy-Item (Join-Path $Source 'lianli-daemon.exe'), (Join-Path $Source 'lianli-gui.exe') $InstallDir -Force
+        Get-ChildItem $FfmpegBin -File |
+            Where-Object { $_.Extension -eq '.dll' -or $_.Name -in 'ffmpeg.exe', 'ffprobe.exe' } |
+            Copy-Item -Destination $InstallDir -Force
+    } elseif (-not ((Test-Path $DaemonExe) -and (Test-Path $AppExe))) {
+        throw "The program files are missing from $InstallDir."
+    }
 
     if (Test-Path $StateDir) {
         $owner = (Get-Acl $StateDir).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
@@ -140,8 +165,14 @@ try {
 
     $command = "`"$DaemonExe`" --system"
     if ($existing) {
-        sc.exe config $ServiceName binPath= $command start= auto DisplayName= $DisplayName | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Could not update the $ServiceName service." }
+        # Windows PowerShell 5.1 mangles the quotes in this path when it is passed to sc.exe.
+        $changed = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" |
+            Invoke-CimMethod -MethodName Change -Arguments @{
+                PathName = $command; StartMode = 'Automatic'; DisplayName = $DisplayName
+            }
+        if ($changed.ReturnValue -ne 0) {
+            throw "Could not update the $ServiceName service (code $($changed.ReturnValue))."
+        }
     } else {
         New-Service -Name $ServiceName -BinaryPathName $command -DisplayName $DisplayName -StartupType Automatic | Out-Null
     }
@@ -150,12 +181,14 @@ try {
     sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
     sc.exe failureflag $ServiceName 1 | Out-Null
 
-    $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut($Shortcut)
-    $link.TargetPath = $AppExe
-    $link.WorkingDirectory = $InstallDir
-    $link.Description = 'Lian Li DM'
-    $link.Save()
+    if ($copying) {
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $shell.CreateShortcut($Shortcut)
+        $link.TargetPath = $AppExe
+        $link.WorkingDirectory = $InstallDir
+        $link.Description = 'Lian Li DM'
+        $link.Save()
+    }
 
     Write-Host "Starting $ServiceName"
     Start-Service $ServiceName

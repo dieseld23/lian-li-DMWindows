@@ -1,0 +1,18 @@
+Lian Li DM is released under the MIT License. See LICENSE.txt.
+
+The program folder also holds third-party software under other licenses.
+
+FFmpeg
+  avcodec, avdevice, avfilter, avformat, avutil, swresample and swscale
+  (.dll files), ffmpeg.exe and ffprobe.exe are an unmodified FFmpeg build
+  that includes GPL components such as x264. They are licensed under the
+  GNU General Public License, version 3 or later. The license text is in
+  FFmpeg-LICENSE.txt. FFmpeg-README.txt names the exact build and the
+  source code it was made from. FFmpeg itself is published at
+  https://ffmpeg.org.
+
+PawnIO modules
+  lianli-daemon.exe contains signed PawnIO modules by namazso, licensed
+  under the GNU Lesser General Public License, version 2.1 or later. The
+  license text is in PawnIO-LICENSE.txt and their source is published at
+  https://github.com/namazso/PawnIO.Modules.

@@ -13,10 +13,15 @@
 
 .PARAMETER RemoveSettings
     Also deletes the daemon's settings and logs.
+
+.PARAMETER ServiceOnly
+    Leaves the program files and the Start menu entry for the setup program's
+    uninstaller to remove.
 #>
 param(
     [switch] $RestoreVendorServices,
-    [switch] $RemoveSettings
+    [switch] $RemoveSettings,
+    [switch] $ServiceOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,10 +51,12 @@ if ($service) {
     Write-Host "Removed the $ServiceName service."
 }
 
-if (Test-Path $Shortcut) { Remove-Item $Shortcut }
-if (Test-Path $InstallDir) {
-    Remove-Item $InstallDir -Recurse
-    Write-Host "Removed $InstallDir."
+if (-not $ServiceOnly) {
+    if (Test-Path $Shortcut) { Remove-Item $Shortcut }
+    if (Test-Path $InstallDir) {
+        Remove-Item $InstallDir -Recurse
+        Write-Host "Removed $InstallDir."
+    }
 }
 
 if ($RemoveSettings -and (Test-Path $StateDir)) {

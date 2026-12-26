@@ -198,7 +198,21 @@ Started this way the daemon keeps its settings in `%APPDATA%\lianli` and
 cannot read the CPU temperature. Press Ctrl+C in its terminal to stop it. The
 fans then fall back to their own default behaviour.
 
-**To install it properly**, run the install script from an elevated PowerShell:
+**To build a setup program**, install [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+and run:
+
+```powershell
+.\packaging\windows\build-installer.ps1 -FfmpegBin "C:\path\to\ffmpeg\bin"
+```
+
+It writes `target\installer\LianLiDM-Setup-<version>.exe`. The setup program
+does everything the install script below does, can set L-Connect to start
+manually, updates an existing installation in place, and adds an entry to
+Windows' installed apps that removes the service and files again. It is not
+code signed, so Windows SmartScreen warns before running it.
+
+**To install from a console instead**, run the install script from an elevated
+PowerShell:
 
 ```powershell
 .\packaging\windows\install-service.ps1 -Source .\target\release -FfmpegBin "C:\path\to\ffmpeg\bin" -VendorServicesManual
