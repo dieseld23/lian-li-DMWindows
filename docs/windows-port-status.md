@@ -290,3 +290,71 @@ whenever the driver session is open, and the lock wait is 50 ms instead of 10.
 Not yet tested: starting at boot (no restart since install), behaviour when
 L-Connect is started while the service runs, service recovery after a crash,
 and the uninstall script.
+
+## Fan curve test (2026-12-26 UTC)
+
+Run against the installed service on the two-fan wireless group, with a curve
+on the CPU control temperature (40 °C 25%, 50 °C 35%, 60 °C 55%, 70 °C 80%,
+80 °C 100%). The other groups stayed at fixed 50%. The saved settings were
+restored afterwards and read back identical.
+
+- The curve works. At idle the group followed the temperature between about
+  660 and 1000 rpm, and on a compile spike to 68 °C it reached 1700 rpm within
+  four seconds.
+- Fail-safe works. With the curve pointed at a sensor that does not exist,
+  telemetry flagged the full-speed fallback within four seconds and the group
+  read 2300 rpm about eight seconds later.
+- The Windows test suite passes with the Linux fixes applied.
+
+Defect found and mitigated: **wireless fan control stalled under heavy CPU
+load.**
+
+- With all 16 threads busy, every status poll of the receiver dongle fails
+  with "missing or invalid GetDev response": no reply, or a reply without the
+  expected first byte, within the 100 ms first-read timeout
+  (`poll_and_discover`, `validate_discovery_response`).
+- Each failure doubles the wait before the next poll (2, 4, 8, 16 s in
+  `start_polling`), so one loaded stretch leaves the daemon blind for 14 to 30
+  seconds. That matches the frozen readings exactly.
+- After 15 s without a reply the devices are dropped. The service log then
+  shows "Discovered 0 wireless device(s)" and the fan controller logs "Fan
+  group N: waiting for wireless device" for all three groups, so no speed
+  commands are sent until a poll succeeds again.
+- Five failures in a row trigger a TX reset, and polling stops after three
+  resets without a success. A sustained all-core load has not been run to see
+  whether that happens.
+- The same failure shows up singly at idle about ten times in 30 minutes,
+  mostly while a build was running. One poll returned a single device and one
+  returned an "Unknown" identity for a published group.
+- Cause, from a run with debug logging for `lianli_devices::wireless`: the
+  rejected replies are 192 to 384 bytes that start in the middle of a device
+  record. The head of the 512-byte reply is missing, so the 64-byte chunked
+  read with 5 ms and 10 ms timeouts (`read_flush`, `read_silence_checked`)
+  loses or misaligns data when the daemon is not scheduled promptly. A short
+  reply of 130 bytes or more still passes validation, which can leave a tail
+  for the next poll.
+- Priority test, one 20 s all-thread load each: at normal priority 18 polls
+  succeeded and 5 were rejected; with the process at above-normal priority 37
+  succeeded and none were rejected, the same rate as idle.
+- Mitigated: the daemon now raises itself to above-normal priority at start
+  on Windows (`raise_process_priority` in the daemon entry point). FFmpeg
+  runs as a child process and stays at normal priority.
+- Re-test with the fix installed, curve on the two-fan group: three 20 s
+  loads and one 120 s load on all 16 threads (utility measured at 116%). One
+  poll failed ("truncated GetDev response") in 180 s of load, readings stayed
+  live, no group was dropped and the fan controller never waited for a
+  device. Before the fix every loaded stretch failed repeatedly.
+- Still open: the timed 64-byte chunk read is the fragile part and can still
+  lose a poll. Reading the reply in one transfer would remove the timing
+  dependence, but it changes device read handling and needs hardware
+  validation. A game or other real sustained workload has not been tried.
+- Not checked on Linux or against L-Connect.
+
+Smaller findings from the same run:
+
+- The sensor list reported CPU usage as 0% during full load.
+- A synthetic all-thread load (measured at 116% utility) only raised the CPU
+  reading to about 48–55 °C over two minutes, while compile bursts reached
+  75 °C. The reading was not cross-checked against another tool.
+- The app cannot read the service's log, so a diagnostic export on Windows
+  cannot include it.
