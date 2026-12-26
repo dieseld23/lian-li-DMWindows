@@ -11,17 +11,45 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tracing::warn;
 
-fn next_session_id() -> Result<u64, UiError> {
+#[cfg(unix)]
+fn random_bytes(bytes: &mut [u8]) -> std::io::Result<()> {
     use std::io::Read;
+    std::fs::File::open("/dev/urandom")?.read_exact(bytes)
+}
+
+#[cfg(windows)]
+fn random_bytes(bytes: &mut [u8]) -> std::io::Result<()> {
+    use windows_sys::Win32::Security::Cryptography::{
+        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+    };
+    let length = u32::try_from(bytes.len()).map_err(std::io::Error::other)?;
+    // SAFETY: the pointer and length describe `bytes`, and a null algorithm
+    // handle is valid with the system-preferred generator flag.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            bytes.as_mut_ptr(),
+            length,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "system random generator failed with status {status:#010x}"
+        )))
+    }
+}
+
+fn next_session_id() -> Result<u64, UiError> {
     let mut bytes = [0_u8; 8];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut file| file.read_exact(&mut bytes))
-        .map_err(|e| {
-            UiError::new(
-                UiMessage::new("daemon.pixelClean.sessionIdFailed").param("error", &e),
-                format!("Creating pixel cleaner session ID: {e}"),
-            )
-        })?;
+    random_bytes(&mut bytes).map_err(|e| {
+        UiError::new(
+            UiMessage::new("daemon.pixelClean.sessionIdFailed").param("error", &e),
+            format!("Creating pixel cleaner session ID: {e}"),
+        )
+    })?;
     Ok((u64::from_ne_bytes(bytes) & ((1 << 53) - 1)).max(1))
 }
 
@@ -644,6 +672,14 @@ mod tests {
         fn initialize(&mut self) -> anyhow::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn session_ids_are_random_nonzero_and_fit_a_javascript_integer() {
+        let first = next_session_id().unwrap();
+        let second = next_session_id().unwrap();
+        assert!(first != 0 && first < 1 << 53);
+        assert_ne!(first, second);
     }
 
     fn asset(key: &str) -> Arc<MediaAsset> {

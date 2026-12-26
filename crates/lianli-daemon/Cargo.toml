@@ -36,4 +36,4 @@ lianli-display = { path = "../lianli-display" }
 
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_IO"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Console", "Win32_System_IO"] }
