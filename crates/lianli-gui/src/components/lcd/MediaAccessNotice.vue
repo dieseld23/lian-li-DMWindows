@@ -7,6 +7,13 @@ import { useDaemonStore } from "@/stores/daemon";
 import type { AssetAccessReport, DaemonInfo, LcdConfig, LcdTemplate } from "@/types";
 import { useTranslate, type MessageKey } from "@/i18n";
 import { backendText } from "@/utils/backendText";
+import { IS_WINDOWS } from "@/utils/platform";
+import { UPSTREAM_REPO, WINDOWS_REPO } from "@/utils/project";
+
+// The Linux guide is about file permissions between accounts, which do not apply on Windows.
+const ASSET_GUIDE = IS_WINDOWS
+  ? `https://github.com/${WINDOWS_REPO}#help-and-diagnostics`
+  : `https://github.com/${UPSTREAM_REPO}/blob/main/docs/lcd-assets.md`;
 
 const props = defineProps<{ lcds: LcdConfig[]; templates: LcdTemplate[] }>();
 const emit = defineEmits<{ issues: [present: boolean] }>();
@@ -91,7 +98,7 @@ onUnmounted(() => {
       <Info v-else :size="16" class="status-icon" aria-hidden="true" />
       <span class="access-summary" role="status" aria-live="polite">{{ summary }}</span>
       <n-button v-if="supported" size="tiny" quaternary :disabled="checking" @click="schedule">{{ t("lcd.mediaAccess.recheck") }}</n-button>
-      <n-button v-if="report?.failed" size="tiny" secondary @click="openExternal('https://github.com/sgtaziz/lian-li-linux/blob/main/docs/lcd-assets.md')">{{ t("lcd.mediaAccess.guide") }}</n-button>
+      <n-button v-if="report?.failed" size="tiny" secondary @click="openExternal(ASSET_GUIDE)">{{ t("lcd.mediaAccess.guide") }}</n-button>
       <slot name="actions" />
     </div>
     <details v-if="report?.failed || error" class="access-details">

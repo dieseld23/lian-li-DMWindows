@@ -1,5 +1,9 @@
 import type { SensorCategory, SensorInfo, SensorSource, SensorSourceConfig } from "@/types";
 import { tr, type MessageKey } from "@/i18n";
+import { IS_WINDOWS } from "@/utils/platform";
+
+// The Windows service runs as SYSTEM and refuses sensor commands.
+const COMMANDS_RUN = !IS_WINDOWS;
 
 export interface SelectOption {
   label: string;
@@ -25,7 +29,7 @@ export function enumerateSensorsAsOptions(
     label: formatSensorLabel(s),
     value: JSON.stringify(s.source),
   }));
-  if (includeCommand) {
+  if (includeCommand && COMMANDS_RUN) {
     opts.push({ label: tr("fans.sensorOptions.customCommand"), value: "command" });
   }
   return opts;
@@ -39,7 +43,7 @@ export function sourceConfigsAsOptions(
     label: formatSensorLabel(s),
     value: JSON.stringify(sourceToConfig(s.source)),
   }));
-  if (includeCommand) options.push({ label: tr("fans.sensorOptions.customCommand"), value: "command" });
+  if (includeCommand && COMMANDS_RUN) options.push({ label: tr("fans.sensorOptions.customCommand"), value: "command" });
   return options;
 }
 
