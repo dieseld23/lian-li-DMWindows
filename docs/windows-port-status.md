@@ -111,7 +111,7 @@ builds only. See the README in that folder for its source and hashes.
 - **Shutdown** comes from Ctrl+C, console close, or the service manager's stop
   and shutdown controls.
 - **Install scripts**: `packaging/windows/install-service.ps1` and
-  `uninstall-service.ps1`. There is no packaged installer.
+  `uninstall-service.ps1`. See "Setup program" for the packaged installer.
 
 ## Security decisions for a privileged daemon
 
@@ -470,3 +470,73 @@ devices, and the Spanish and Chinese wording by a speaker.
 
 The app does not reload the config when another client changes it, so a save
 from a window opened earlier overwrites that change.
+
+## Setup program (2026-12-26)
+
+`packaging/windows/build-installer.ps1` builds `LianLiDM-Setup-<version>.exe`
+with Inno Setup 6 from `lian-li-dm.iss`. The wizard copies the files, calls
+`install-service.ps1 -StopOnly` before and `-RegisterOnly` after copying,
+offers a desktop shortcut and setting L-Connect to manual start, warns when
+the WebView2 runtime is missing, and offers the PawnIO download page when the
+driver is absent. Its uninstaller calls `uninstall-service.ps1 -ServiceOnly`
+and asks whether to remove settings. It is not code signed.
+
+The programs now link the Visual C++ runtime statically (`crt-static` in
+`.cargo/config.toml`). Before that, neither program started on a Windows
+without the Visual C++ redistributable: the service failed to start and the
+app did not open.
+
+Checked in Windows Sandbox with the 76 MB setup file, with no Lian Li
+hardware, L-Connect or PawnIO present:
+
+- Silent install: exit 0, service running as LocalSystem with automatic
+  start, Start menu and desktop shortcuts, an installed-apps entry, and the
+  settings folder owned by Administrators with access for SYSTEM and
+  Administrators only.
+- Silent install over the running installation: exit 0, service running
+  again, a file placed in the settings folder kept.
+- Silent uninstall: exit 0, service, program folder, shortcuts and the
+  installed-apps entry gone, settings kept.
+- The wizard's task and finish pages were captured from an interactive run.
+
+Two faults were found and fixed there. The service update step passed a
+quoted path to `sc.exe`, which Windows PowerShell 5.1 mangles; it now uses
+`Win32_Service.Change`. The WebView2 check trusted a registry version whose
+folder was gone; it now requires the folder.
+
+Not checked: the installer on a PC with devices, an update from an
+installation made by the install script, the L-Connect task, the uninstaller's
+settings question in a non-silent run, the Spanish wizard text, and the app
+window after install, because the Sandbox's WebView2 runtime is unusable.
+
+## Windows wording in the app (2026-12-26)
+
+On Windows the app now hides the HID backend choice and the fan curve's
+custom command field, names the daemon connection a pipe, drops the GNOME tray
+note, gives Windows steps when the service is not running or no device is
+found, links the help buttons to this repository's README, checks this
+repository for updates, and credits the Windows port and the original project
+in About. Type and locale checks pass; the pages were not looked at in a
+running app after the change.
+
+The app reloads its settings when the daemon reports a new
+`config_revision` in telemetry and there are no unsaved edits. Unsaved edits
+are kept, so a save made from them still overwrites the other change.
+
+Still Linux-worded on Windows: the daemon's command-line help, the custom
+command option in the template editor's sensor list, the asset access notice's
+help link, and the diagnostics export, which has not been tried on Windows.
+
+## Curve graph on the AIO page (2026-12-26)
+
+A pump or cooler fan set to a curve now shows that curve's graph and point
+list under it on the AIO page (`InlineCurveEditor.vue`), with a note that the
+curve is shared with whatever else uses it. The pump's graph starts open and
+the fan slots' start closed. Seen in a running app on the test machine with
+the pump on a curve, including the live temperature marker. Dragging points
+there and saving was not tried.
+
+The user reported on 2026-12-26 that images and videos work on the LCD
+screens. Which screens and which media were not recorded; a video had just
+been set on a TL wireless LCD fan screen. This is the first report of video
+playback after the packet pause.
