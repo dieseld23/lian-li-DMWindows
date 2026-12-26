@@ -310,6 +310,29 @@ impl RusbBulk {
         }
     }
 
+    /// Sends `command` with the read for its response already pending, for a
+    /// device that streams the response without waiting for the host to ask.
+    /// Returns the bytes that arrived before the response filled `response`
+    /// or `read_timeout` passed.
+    pub fn write_with_pending_read(
+        &self,
+        command: &[u8],
+        response: &mut [u8],
+        write_timeout: Duration,
+        read_timeout: Duration,
+    ) -> Result<usize, TransportError> {
+        let read_timeout = transfer_timeout(read_timeout)?;
+        let pending = self.observe(crate::pending_read::PendingRead::submit(
+            &self.handle,
+            self.ep_in,
+            self.ep_in_interrupt,
+            response.len(),
+            read_timeout,
+        ))?;
+        self.write(command, write_timeout)?;
+        Ok(self.observe(pending.finish(response))?)
+    }
+
     pub fn control_in(
         &self,
         request_type: u8,

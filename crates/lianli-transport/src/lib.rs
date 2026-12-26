@@ -15,6 +15,7 @@ pub mod error;
 pub mod hid;
 pub mod hid_trait;
 pub mod hidraw;
+mod pending_read;
 pub mod usb;
 pub mod usb_context;
 

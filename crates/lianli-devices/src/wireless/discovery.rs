@@ -653,14 +653,29 @@ pub(super) fn poll_and_discover(
     let mut response = [0u8; 26 * 512];
     let len = with_transport_recovery(rx, &RX_IDS, "RX", stop, |handle| {
         handle.read_flush();
-        handle
-            .write(&cmd, USB_TIMEOUT)
-            .context("sending GetDev command")?;
-        let len = handle.read_silence_checked(
-            &mut response[..usize::from(pages) * 512],
-            Duration::from_millis(100),
-            Duration::from_millis(10),
-        )?;
+        // The receiver streams its reply about a packet per millisecond and
+        // does not hold it. A read started after the write loses the head
+        // when the daemon is scheduled late.
+        #[cfg(windows)]
+        let len = handle
+            .write_with_pending_read(
+                &cmd,
+                &mut response[..discovery_reply_len(pages)],
+                USB_TIMEOUT,
+                Duration::from_millis(100),
+            )
+            .context("exchanging GetDev command")?;
+        #[cfg(not(windows))]
+        let len = {
+            handle
+                .write(&cmd, USB_TIMEOUT)
+                .context("sending GetDev command")?;
+            handle.read_silence_checked(
+                &mut response[..usize::from(pages) * 512],
+                Duration::from_millis(100),
+                Duration::from_millis(10),
+            )?
+        };
         Ok(len)
     });
     let len = match len.and_then(|len| {
@@ -751,6 +766,18 @@ pub(super) fn poll_and_discover(
 
 fn discovery_page_count(total: u8) -> u8 {
     total.div_ceil(10).max(1)
+}
+
+/// One page is a 4-byte header and ten 42-byte records padded to whole 64-byte
+/// packets, 448 bytes, measured on a single-page reply. Larger replies keep the
+/// 512-byte allowance and end by timeout, because their layout is unverified.
+#[cfg(windows)]
+fn discovery_reply_len(pages: u8) -> usize {
+    if pages == 1 {
+        448
+    } else {
+        usize::from(pages) * 512
+    }
 }
 
 fn validate_discovery_response(response: &[u8], pages: u8) -> Result<()> {
@@ -2072,6 +2099,13 @@ mod response_tests {
         assert!(validate_discovery_response(&first, pages).is_ok());
         assert_eq!(discovery_page_count(0), 1);
         assert_eq!(discovery_page_count(255), 26);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_single_page_reply_is_requested_at_its_exact_wire_length() {
+        assert_eq!(discovery_reply_len(1), 448);
+        assert_eq!(discovery_reply_len(2), 1024);
     }
 
     #[test]
