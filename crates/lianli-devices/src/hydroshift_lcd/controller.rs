@@ -19,6 +19,18 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tracing::{debug, info, warn};
 
+/// Pause between the packets of one multi-packet transfer. The Windows HID
+/// stack delivers 1024-byte reports about four per millisecond, and the panel
+/// then drops packets and draws only part of a frame. Measured on a HydroShift
+/// LCD with firmware 1.3: frames with 3 ms between packets drew whole.
+#[cfg(windows)]
+const PACKET_GAP: Duration = Duration::from_millis(3);
+
+fn pace_packets() {
+    #[cfg(windows)]
+    thread::sleep(PACKET_GAP);
+}
+
 /// Remap fan PWM for HydroShift LCD RGB variant: Map(10..100 → 12..95).
 fn remap_fan_pwm_rgb(pwm: u8) -> u8 {
     if pwm < 10 {
@@ -721,6 +733,7 @@ impl HydroShiftLcdController {
             if offset >= total_size {
                 break;
             }
+            pace_packets();
         }
 
         self.read_ack(dev, "send_b_command", READ_TIMEOUT_MS);
@@ -772,6 +785,7 @@ impl HydroShiftLcdController {
             if offset >= total_size {
                 break;
             }
+            pace_packets();
         }
 
         self.read_ack(&mut *dev, "send_chunked", ACK_TIMEOUT_MS);
@@ -816,6 +830,7 @@ impl HydroShiftLcdController {
             if offset >= total_size {
                 break;
             }
+            pace_packets();
         }
 
         self.read_ack(&mut *dev, "send_chunked_with", ACK_TIMEOUT_MS);
@@ -1115,6 +1130,7 @@ mod tests {
     struct HidScript {
         replies: VecDeque<Result<Vec<u8>, TransportError>>,
         writes: Vec<Vec<u8>>,
+        write_times: Vec<Instant>,
         reads: usize,
     }
 
@@ -1122,7 +1138,9 @@ mod tests {
 
     impl HidTransport for ScriptedHid {
         fn write(&mut self, data: &[u8]) -> Result<usize, TransportError> {
-            self.0.lock().writes.push(data.to_vec());
+            let mut script = self.0.lock();
+            script.writes.push(data.to_vec());
+            script.write_times.push(Instant::now());
             Ok(data.len())
         }
 
@@ -1190,6 +1208,24 @@ mod tests {
         assert_eq!(controller.poll_coolant_temp(), Some(37.5));
         let status = controller.last_handshake.lock().clone().unwrap();
         assert_eq!((status.fan_rpm, status.pump_rpm), (600, 2400));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn multi_packet_transfers_leave_a_gap_between_packets() {
+        let (controller, transport) = scripted_controller(vec![
+            status_report(),
+            vec![REPORT_ID_B, CMD_SEND_JPEG],
+            vec![0xff],
+        ]);
+        controller
+            .send_jpeg(&vec![7; B_MAX_PAYLOAD * 2 + 1])
+            .unwrap();
+        let times = transport.lock().write_times.clone();
+        assert_eq!(times.len(), 3);
+        for pair in times.windows(2) {
+            assert!(pair[1] - pair[0] >= PACKET_GAP);
+        }
     }
 
     #[test]
