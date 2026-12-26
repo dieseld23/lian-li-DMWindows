@@ -6,6 +6,7 @@ import { useDaemonStore } from "@/stores/daemon";
 import { useDevicesStore } from "@/stores/devices";
 import { useThemeStore } from "@/stores/theme";
 import { tr } from "@/i18n";
+import { IS_WINDOWS } from "@/utils/platform";
 
 export type TrayIconStyle = "auto" | "light" | "dark";
 
@@ -36,7 +37,9 @@ export const useTrayStore = defineStore("tray", () => {
   const theme = useThemeStore();
 
   const available = ref(false);
-  const closeToTray = ref(readStorage(CLOSE_TO_TRAY_KEY) === "true");
+  // On Windows the icon is on until the user turns it off, as background tools there live in the notification area.
+  const storedCloseToTray = readStorage(CLOSE_TO_TRAY_KEY);
+  const closeToTray = ref(storedCloseToTray === null ? IS_WINDOWS : storedCloseToTray === "true");
   const storedStyle = readStorage(ICON_STYLE_KEY);
   const iconStyle = ref<TrayIconStyle>(storedStyle === "light" || storedStyle === "dark" ? storedStyle : "auto");
   const quitRequested = ref(0);
