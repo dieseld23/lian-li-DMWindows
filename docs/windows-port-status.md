@@ -523,9 +523,7 @@ The app reloads its settings when the daemon reports a new
 `config_revision` in telemetry and there are no unsaved edits. Unsaved edits
 are kept, so a save made from them still overwrites the other change.
 
-Still Linux-worded on Windows: the daemon's command-line help, the custom
-command option in the template editor's sensor list, the asset access notice's
-help link, and the diagnostics export, which has not been tried on Windows.
+The remaining Linux wording is covered under "Diagnostic export on Windows".
 
 ## Curve graph on the AIO page (2026-12-26)
 
@@ -540,3 +538,32 @@ The user reported on 2026-12-26 that images and videos work on the LCD
 screens. Which screens and which media were not recorded; a video had just
 been set on a TL wireless LCD fan screen. This is the first report of video
 playback after the packet pause.
+
+## Diagnostic export on Windows (2026-12-26)
+
+The export needs the daemon's log, and the service's log file can be read
+only by administrators, so an app run by an ordinary user had no logs and
+could not save a report. The daemon now answers a `GetDaemonLog` request with
+the newest 100 lines of the log file it writes, and the app asks for that
+before trying the file. A daemon started from a console writes no log file and
+refuses the request. On Linux the request is refused, because the journal is
+the source there.
+
+Checked in Windows Sandbox against the installed service: an administrator
+and a standard account each received the eight lines of the current start,
+including the startup banner, while the standard account was denied the log
+file itself. The pipe grants ordinary users read and write-data only, so a
+client that asks for full write access is refused; the app asks for the
+narrower rights.
+
+Also changed for Windows: the daemon's command-line help and startup banner
+name Lian Li DM, the custom command option is gone from the sensor lists, the
+asset access notice links to this repository, and the export dialog hides the
+journal-based log source choice and words the missing-log message for the
+service.
+
+Linux check in WSL on these changes: formatting and Clippy clean, 1,731
+tests passed.
+
+Not checked: the export dialog itself in a running Windows app (preview,
+redaction and saving), and the new wording on screen.
