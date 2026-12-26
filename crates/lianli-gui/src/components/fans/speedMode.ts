@@ -1,5 +1,6 @@
 import type { FanCurve, FanGroup, FanSpeed, SensorSource } from "@/types";
 import { MB_SYNC_KEY } from "@/types";
+import { IS_WINDOWS } from "@/utils/platform";
 
 export type FanSlots = [FanSpeed, FanSpeed, FanSpeed, FanSpeed];
 
@@ -49,11 +50,14 @@ export function isReservedCurveName(name: string): boolean {
 
 const DEFAULT_CURVE_COMMAND = "cat /sys/class/thermal/thermal_zone0/temp | awk '{print $1/1000}'";
 
+const WINDOWS_DEFAULT_CURVE_SOURCE: SensorSource = { type: "hwmon", name: "k10temp", label: "temp1" };
+
 // Mirrors FanCurve::effective_source in lianli-shared.
 export function effectiveCurveSource(curve: FanCurve): SensorSource {
   const command = curve.temp_command ?? "";
   if (curve.temp_source) return curve.temp_source.type === "command" ? { type: "command", cmd: command } : curve.temp_source;
-  return { type: "command", cmd: command || DEFAULT_CURVE_COMMAND };
+  if (command) return { type: "command", cmd: command };
+  return IS_WINDOWS ? WINDOWS_DEFAULT_CURVE_SOURCE : { type: "command", cmd: DEFAULT_CURVE_COMMAND };
 }
 
 // Fills the fields the daemon's serde defaults supply, so a draft compares equal to its applied copy.

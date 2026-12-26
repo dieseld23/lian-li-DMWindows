@@ -18,6 +18,8 @@ pub mod read;
 pub mod resolve;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::cpu_temperature_source;
 
 pub use enumerate::{
     display_name, enumerate_pwm_headers, enumerate_sensors, label_name, pci_id_from_path,

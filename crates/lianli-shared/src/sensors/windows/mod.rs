@@ -12,16 +12,20 @@ const CPU_DRIVER: &str = "k10temp";
 const CPU_SENSOR: &str = "temp1";
 const CPU_LABEL: &str = "Tctl";
 
+pub fn cpu_temperature_source() -> SensorSource {
+    SensorSource::Hwmon {
+        name: CPU_DRIVER.into(),
+        label: CPU_SENSOR.into(),
+        device_path: String::new(),
+    }
+}
+
 pub(crate) fn enumerate_cpu() -> Vec<SensorInfo> {
     let Some(celsius) = cpu_temp::probe() else {
         return Vec::new();
     };
     vec![SensorInfo {
-        source: SensorSource::Hwmon {
-            name: CPU_DRIVER.into(),
-            label: CPU_SENSOR.into(),
-            device_path: String::new(),
-        },
+        source: cpu_temperature_source(),
         sensor_name: Some(SensorName {
             device_name: "CPU".into(),
             sensor_name: super::label_name(CPU_SENSOR, CPU_LABEL),

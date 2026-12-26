@@ -111,6 +111,9 @@ export default {
     fallback: "No temperature reading. Fans and pumps on this curve run at full speed until it returns.",
     defaultSource: "Default: thermal zone 0",
     defaultSourceHint: "No sensor chosen, so the daemon reads thermal zone 0. Choose your CPU or GPU sensor for a more accurate curve.",
+    defaultSourceWindows: "Default: CPU temperature",
+    defaultSourceHintWindows:
+      "No sensor chosen, so the daemon reads the CPU temperature. Choose another sensor to follow the GPU or a different reading.",
     allFansCurveTitle: "Use the selected curve ({name}) for every fan",
     allFansMbTitle: "Motherboard sync is chosen per device",
   },

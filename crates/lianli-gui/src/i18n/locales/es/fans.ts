@@ -122,6 +122,9 @@ const messages: typeof en = {
     defaultSource: "Predeterminado: zona térmica 0",
     defaultSourceHint:
       "Como no se eligió un sensor, el servicio lee la zona térmica 0. Elige el sensor de tu CPU o GPU para obtener una lectura más precisa.",
+    defaultSourceWindows: "Predeterminado: temperatura de la CPU",
+    defaultSourceHintWindows:
+      "Como no se eligió un sensor, el servicio lee la temperatura de la CPU. Elige otro sensor para seguir la GPU u otra lectura.",
     allFansCurveTitle: "Usar la curva seleccionada ({name}) para todos los ventiladores",
     allFansMbTitle: "La sincronización con la placa madre se elige por dispositivo",
   },

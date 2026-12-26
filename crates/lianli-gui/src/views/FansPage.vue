@@ -17,6 +17,7 @@ import type { SensorSource, DeviceInfo, FanGroup } from "@/types";
 import { MB_SYNC_KEY } from "@/types";
 import { enumerateSensorsAsOptions } from "@/stores/sensorOptions";
 import { useTranslate, type MessageKey } from "@/i18n";
+import { IS_WINDOWS } from "@/utils/platform";
 import {
   decodeSpeedMode,
   effectiveCurveSource,
@@ -589,11 +590,11 @@ function onHysteresisPwm(percent: number | null) {
               size="small"
               :value="tempSourceValue || null"
               :options="sensorOptions"
-              :placeholder="t('fans.live.defaultSource')"
+              :placeholder="t(IS_WINDOWS ? 'fans.live.defaultSourceWindows' : 'fans.live.defaultSource')"
               @update:value="onTempSource"
               filterable
             />
-            <span v-if="usesDefaultSource" class="source-hint">{{ t("fans.live.defaultSourceHint") }}</span>
+            <span v-if="usesDefaultSource" class="source-hint">{{ t(IS_WINDOWS ? "fans.live.defaultSourceHintWindows" : "fans.live.defaultSourceHint") }}</span>
           </div>
           <div class="field" v-if="tempSourceValue === 'command' || tempSourceValue === ''">
             <label class="muted">{{ t("fans.page.customCommand") }}</label>

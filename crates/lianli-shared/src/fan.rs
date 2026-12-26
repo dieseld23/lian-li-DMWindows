@@ -26,11 +26,22 @@ impl FanCurve {
                 cmd: self.temp_command.clone(),
             }
         } else {
-            SensorSource::Command {
-                cmd: "cat /sys/class/thermal/thermal_zone0/temp | awk '{print $1/1000}'".into(),
-            }
+            default_source()
         }
     }
+}
+
+#[cfg(unix)]
+fn default_source() -> SensorSource {
+    SensorSource::Command {
+        cmd: "cat /sys/class/thermal/thermal_zone0/temp | awk '{print $1/1000}'".into(),
+    }
+}
+
+// Windows has no thermal zones, and the service does not run commands.
+#[cfg(windows)]
+fn default_source() -> SensorSource {
+    crate::sensors::cpu_temperature_source()
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -264,6 +275,21 @@ mod tests {
         assert!(!FanSpeed::Curve("Off".into()).is_off());
         assert!(!FanSpeed::Curve("__mb_sync__".into()).is_off());
         assert!(!FanSpeed::Constant(0).is_off());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_curve_without_a_sensor_follows_the_cpu_temperature_on_windows() {
+        let curve: FanCurve =
+            serde_json::from_str(r#"{"name":"Quiet","curve":[[30,20],[85,100]]}"#).unwrap();
+        assert_eq!(
+            curve.effective_source(),
+            SensorSource::Hwmon {
+                name: "k10temp".into(),
+                label: "temp1".into(),
+                device_path: String::new(),
+            }
+        );
     }
 
     #[test]

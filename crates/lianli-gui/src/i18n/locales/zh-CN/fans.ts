@@ -113,6 +113,8 @@ const messages: typeof en = {
     fallback: "没有温度读数。使用此曲线的风扇和水泵将全速运行，直到读数恢复。",
     defaultSource: "默认：thermal zone 0",
     defaultSourceHint: "未选择传感器，守护进程将读取 thermal zone 0。选择 CPU 或 GPU 传感器可使曲线更准确。",
+    defaultSourceWindows: "默认：CPU 温度",
+    defaultSourceHintWindows: "未选择传感器，守护进程将读取 CPU 温度。选择其他传感器可让曲线跟随 GPU 或其他读数。",
     allFansCurveTitle: "所有风扇都使用所选曲线（{name}）",
     allFansMbTitle: "主板同步需按设备分别选择",
   },
