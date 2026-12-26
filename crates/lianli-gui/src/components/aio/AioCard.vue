@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, reactive } from "vue";
 import type { DeviceInfo, AioConfig, FanSpeed } from "@/types";
 import { useConfigStore } from "@/stores/config";
 import { useDevicesStore } from "@/stores/devices";
@@ -9,7 +9,8 @@ import LabeledSlider from "@/components/common/LabeledSlider.vue";
 import NumberField from "@/components/common/NumberField.vue";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
 import SensorSelect from "@/components/common/SensorSelect.vue";
-import { Droplet, Fan, Thermometer } from "lucide-vue-next";
+import InlineCurveEditor from "@/components/fans/InlineCurveEditor.vue";
+import { ChevronDown, Droplet, Fan, Thermometer } from "lucide-vue-next";
 import { useThemeStore } from "@/stores/theme";
 import { enumerateSensorsAsOptions, optionForConfig, decodeOption } from "@/stores/sensorOptions";
 import { useTranslate } from "@/i18n";
@@ -129,6 +130,14 @@ function onFanKind(slot: number, kind: ModeKind) {
 }
 
 const curveNames = computed(() => config.config.fan_curves.map((c) => c.name));
+
+function curveNameOf(mode: string): string | null {
+  const name = mode.startsWith("curve:") ? mode.slice("curve:".length) : "";
+  return curveNames.value.includes(name) ? name : null;
+}
+
+// The pump's graph starts open. Fan slots often share one curve, so theirs start closed.
+const curveOpen = reactive<Record<string, boolean>>({ pump: true });
 const fanSlots = computed(() => (fanCount.value > 0 ? Math.min(fanCount.value, 4) : 0));
 
 function percentOf(pwm: number): number {
@@ -278,6 +287,13 @@ const mac = computed(() =>
           </span>
           <span v-else class="note">{{ t("fans.groupCard.deviceControlled") }}</span>
         </div>
+        <template v-if="curveNameOf(pumpMode)">
+          <button type="button" class="curve-toggle" :aria-expanded="curveOpen.pump" @click="curveOpen.pump = !curveOpen.pump">
+            <ChevronDown :size="16" :class="{ flipped: curveOpen.pump }" />
+            {{ t(curveOpen.pump ? "devices.aio.hideCurve" : "devices.aio.editCurve", { name: curveNameOf(pumpMode) }) }}
+          </button>
+          <InlineCurveEditor v-if="curveOpen.pump" class="slot-curve" :name="curveNameOf(pumpMode)!" :disabled="!pumpControl" />
+        </template>
         <span v-if="!pumpControl" class="note full">{{ t("devices.aio.controlUnavailable") }}</span>
       </div>
 
@@ -334,6 +350,23 @@ const mac = computed(() =>
           </span>
           <span v-else class="note">{{ t("fans.groupCard.deviceControlled") }}</span>
         </div>
+        <template v-if="curveNameOf(speedMode(aio.fan_speeds[slot - 1]))">
+          <button
+            type="button"
+            class="curve-toggle"
+            :aria-expanded="Boolean(curveOpen[`fan${slot}`])"
+            @click="curveOpen[`fan${slot}`] = !curveOpen[`fan${slot}`]"
+          >
+            <ChevronDown :size="16" :class="{ flipped: curveOpen[`fan${slot}`] }" />
+            {{ t(curveOpen[`fan${slot}`] ? "devices.aio.hideCurve" : "devices.aio.editCurve", { name: curveNameOf(speedMode(aio.fan_speeds[slot - 1])) }) }}
+          </button>
+          <InlineCurveEditor
+            v-if="curveOpen[`fan${slot}`]"
+            class="slot-curve"
+            :name="curveNameOf(speedMode(aio.fan_speeds[slot - 1]))!"
+            :disabled="!hasFan"
+          />
+        </template>
         <span v-if="!hasFan && slot === 1" class="note full">{{ t("devices.aio.controlUnavailable") }}</span>
       </div>
     </section>
@@ -608,6 +641,32 @@ const mac = computed(() =>
 }
 .note.full {
   flex-basis: 100%;
+}
+.curve-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--md-on-surface-variant);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.curve-toggle:hover {
+  color: var(--md-on-surface);
+}
+.curve-toggle svg {
+  transition: transform 0.15s ease;
+}
+.curve-toggle svg.flipped {
+  transform: rotate(180deg);
+}
+.slot-curve {
+  flex: 1 1 100%;
+  padding-top: var(--space-2);
 }
 .group {
   display: flex;
