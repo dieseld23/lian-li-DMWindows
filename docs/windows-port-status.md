@@ -336,9 +336,8 @@ load.**
 - Priority test, one 20 s all-thread load each: at normal priority 18 polls
   succeeded and 5 were rejected; with the process at above-normal priority 37
   succeeded and none were rejected, the same rate as idle.
-- Mitigated: the daemon now raises itself to above-normal priority at start
-  on Windows (`raise_process_priority` in the daemon entry point). FFmpeg
-  runs as a child process and stays at normal priority.
+- First mitigation, later removed: the daemon raised itself to above-normal
+  priority at start on Windows.
 - Re-test with the fix installed, curve on the two-fan group: three 20 s
   loads and one 120 s load on all 16 threads (utility measured at 116%). One
   poll failed ("truncated GetDev response") in 180 s of load, readings stayed
@@ -383,8 +382,9 @@ load.**
 - Service with the fix, 60 s of all-thread load each: 108 good polls and none
   rejected at normal priority, 113 and none at above-normal. Poll cycle 531 ms
   idle and 555 ms under load at normal priority, against 544 ms before.
-- The priority raise is no longer needed for this defect. It is still in
-  place, and its comment describes the earlier diagnosis.
+- The priority raise was then removed, since it rested on the earlier
+  diagnosis. Service at its normal priority with the fix, 90 s of all-thread
+  load: 163 good polls, none rejected, poll cycle 554 ms.
 - A game or other real sustained workload has not been tried.
 - Not checked on Linux or against L-Connect.
 
