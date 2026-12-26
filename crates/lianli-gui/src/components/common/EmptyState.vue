@@ -5,6 +5,7 @@ import { Droplet, Fan, MonitorOff, Palette, PlugZap, Power } from "lucide-vue-ne
 import { useDaemonStore } from "@/stores/daemon";
 import { useExternalLink } from "@/composables/useExternalLink";
 import { INSTALLATION_GUIDES } from "@/types/installation";
+import { IS_WINDOWS } from "@/utils/platform";
 import { useTranslate, type MessageKey } from "@/i18n";
 
 type PageKind = "devices" | "lcd" | "fans" | "rgb" | "aio";
@@ -37,7 +38,7 @@ const PAGE_CONTENT: Record<PageKind, Content> = {
     icon: PlugZap,
     tone: "primary",
     title: "shell.emptyState.devicesTitle",
-    body: "shell.emptyState.devicesBody",
+    body: IS_WINDOWS ? "shell.emptyState.devicesBodyWindows" : "shell.emptyState.devicesBody",
     primary: { label: "shell.emptyState.runHealth", run: () => router.push("/installation") },
     secondary: { label: "common.retry", run: () => daemon.refresh() },
   },
@@ -47,14 +48,29 @@ const PAGE_CONTENT: Record<PageKind, Content> = {
   aio: { icon: Droplet, tone: "secondary", title: "shell.emptyState.aioTitle", body: "shell.emptyState.aioBody", primary: goDevices },
 };
 
-const DAEMON_OFFLINE: Content = {
-  icon: Power,
-  tone: "warning",
-  title: "shell.emptyState.daemonTitle",
-  body: "shell.emptyState.daemonBody",
-  primary: { label: "shell.emptyState.chooseService", run: () => router.push("/settings") },
-  secondary: { label: "shell.emptyState.troubleshooting", run: () => openExternal(INSTALLATION_GUIDES.troubleshooting) },
+const openTroubleshooting: Action = {
+  label: "shell.emptyState.troubleshooting",
+  run: () => openExternal(INSTALLATION_GUIDES.troubleshooting),
 };
+
+// Windows has one service, set up by the installer, so there is nothing to choose in Settings.
+const DAEMON_OFFLINE: Content = IS_WINDOWS
+  ? {
+      icon: Power,
+      tone: "warning",
+      title: "shell.emptyState.daemonTitle",
+      body: "shell.emptyState.daemonBodyWindows",
+      primary: openTroubleshooting,
+      secondary: { label: "common.retry", run: () => daemon.refresh() },
+    }
+  : {
+      icon: Power,
+      tone: "warning",
+      title: "shell.emptyState.daemonTitle",
+      body: "shell.emptyState.daemonBody",
+      primary: { label: "shell.emptyState.chooseService", run: () => router.push("/settings") },
+      secondary: openTroubleshooting,
+    };
 
 const content = computed(() => (daemon.connected ? PAGE_CONTENT[props.kind] : DAEMON_OFFLINE));
 </script>

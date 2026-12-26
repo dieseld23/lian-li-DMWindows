@@ -1,4 +1,6 @@
 import type { UiMessage } from "@/utils/backendText";
+import { IS_WINDOWS } from "@/utils/platform";
+import { UPSTREAM_REPO, WINDOWS_REPO } from "@/utils/project";
 
 export type CheckState = "passed" | "failed" | "unavailable" | "not_applicable";
 export type InstallationGuide = "usb_permissions" | "service_modes" | "distrobox" | "troubleshooting";
@@ -75,12 +77,23 @@ export interface ServiceReport {
   }> | null;
 }
 
-export const INSTALLATION_GUIDES: Record<InstallationGuide, string> = {
-  usb_permissions: "https://github.com/sgtaziz/lian-li-linux/blob/main/docs/usb-permissions.md",
-  service_modes: "https://github.com/sgtaziz/lian-li-linux/blob/main/docs/service-modes.md",
-  distrobox: "https://github.com/sgtaziz/lian-li-linux/blob/main/docs/distrobox.md",
-  troubleshooting: "https://github.com/sgtaziz/lian-li-linux/blob/main/docs/troubleshooting.md",
-};
+const LINUX_GUIDES = `https://github.com/${UPSTREAM_REPO}/blob/main/docs`;
+const WINDOWS_README = `https://github.com/${WINDOWS_REPO}#`;
+
+// The Linux guides cover udev rules, systemd and Distrobox, none of which exist on Windows.
+export const INSTALLATION_GUIDES: Record<InstallationGuide, string> = IS_WINDOWS
+  ? {
+      usb_permissions: `${WINDOWS_README}requirements`,
+      service_modes: `${WINDOWS_README}running`,
+      distrobox: `${WINDOWS_README}running`,
+      troubleshooting: `${WINDOWS_README}help-and-diagnostics`,
+    }
+  : {
+      usb_permissions: `${LINUX_GUIDES}/usb-permissions.md`,
+      service_modes: `${LINUX_GUIDES}/service-modes.md`,
+      distrobox: `${LINUX_GUIDES}/distrobox.md`,
+      troubleshooting: `${LINUX_GUIDES}/troubleshooting.md`,
+    };
 export interface ContainerDeployment {
   version: number;
   owner_uid: number;

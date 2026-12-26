@@ -4,6 +4,7 @@ const messages: typeof en = {
   tray: {
     closeToTray: "关闭窗口后在托盘中继续运行",
     closeToTrayHint: "显示托盘图标，关闭窗口会将其隐藏到托盘。在托盘菜单中选择“退出”可退出程序。在 GNOME 中，托盘图标需要 AppIndicator 扩展。",
+    closeToTrayHintWindows: "显示托盘图标，关闭窗口会将其隐藏到托盘。在托盘菜单中选择“退出”可退出程序。",
     unavailable: "没有正在运行的系统托盘。面板需要支持 StatusNotifierItem，例如 GNOME 中的 AppIndicator 扩展。",
     icon: "托盘图标",
     iconHint: "“自动”跟随桌面的浅色或深色样式。深色面板请选择“浅色”，浅色面板请选择“深色”。",
@@ -49,6 +50,7 @@ const messages: typeof en = {
     title: "守护进程状态",
     connected: "已连接",
     socket: "套接字",
+    pipe: "管道",
     version: "守护进程版本",
     mode: "配置模式",
     file: "配置文件",
@@ -84,6 +86,9 @@ const messages: typeof en = {
   about: {
     title: "关于",
     tagline: "L-Connect 3 的开源 Linux 替代品",
+    taglineWindows: "L-Connect 3 的开源 Windows 替代品",
+    portBy: "Windows 移植：{name}",
+    basedOn: "基于 {name} 开发的原版 Linux 应用",
     updateCheck: "检查更新",
     updateCheckHint: "每天最多在 GitHub 上检查一次新版本。",
     updateAvailable: "新版本 {version} 可用",

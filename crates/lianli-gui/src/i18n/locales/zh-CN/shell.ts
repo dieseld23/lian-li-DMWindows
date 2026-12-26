@@ -37,10 +37,12 @@ const messages: typeof en = {
   emptyState: {
     daemonTitle: "无法连接到守护进程",
     daemonBody: "Lian Li Linux 需要后台服务来控制硬件。如果没有服务在运行，请在设置中选择用户服务或系统服务。如果服务已在运行，请运行安装检查或查看故障排除指南。",
+    daemonBodyWindows: "Lian Li DM 需要后台服务来控制硬件。请在 Windows 的“服务”应用中启动 Lian Li DM Daemon 服务，或重新运行安装程序。如果服务反复停止，请查看故障排除指南。",
     chooseService: "选择服务",
     troubleshooting: "故障排除指南",
     devicesTitle: "未找到设备",
     devicesBody: "守护进程正在运行，但未找到任何 Lian Li 硬件。请检查 USB 线缆，然后运行安装检查以检查 USB 规则。",
+    devicesBodyWindows: "守护进程正在运行，但未找到任何 Lian Li 硬件。请检查 USB 线缆并关闭 L-Connect，然后运行安装检查。",
     runHealth: "运行安装检查",
     goDevices: "前往设备",
     lcdTitle: "没有 LCD 屏幕",

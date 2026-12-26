@@ -596,7 +596,7 @@ function onHysteresisPwm(percent: number | null) {
             />
             <span v-if="usesDefaultSource" class="source-hint">{{ t(IS_WINDOWS ? "fans.live.defaultSourceHintWindows" : "fans.live.defaultSourceHint") }}</span>
           </div>
-          <div class="field" v-if="tempSourceValue === 'command' || tempSourceValue === ''">
+          <div class="field" v-if="!IS_WINDOWS && (tempSourceValue === 'command' || tempSourceValue === '')">
             <label class="muted">{{ t("fans.page.customCommand") }}</label>
             <n-input
               size="small"

@@ -35,10 +35,12 @@ export default {
   emptyState: {
     daemonTitle: "Can't connect to the daemon",
     daemonBody: "Lian Li Linux needs its background service to control your hardware. If no service is running, choose a user or system service in Settings. If one is already running, run Installation Health or see the troubleshooting guide.",
+    daemonBodyWindows: "Lian Li DM needs its background service to control your hardware. Start the Lian Li DM Daemon service in the Windows Services app, or run the installer again. If it keeps stopping, see the troubleshooting guide.",
     chooseService: "Choose a service",
     troubleshooting: "Troubleshooting guide",
     devicesTitle: "No devices found",
     devicesBody: "The daemon is running but hasn't found any Lian Li hardware. Check the USB cable, then run Installation Health to check the USB rules.",
+    devicesBodyWindows: "The daemon is running but hasn't found any Lian Li hardware. Check the USB cable and close L-Connect, then run Installation Health.",
     runHealth: "Run Installation Health",
     goDevices: "Go to Devices",
     lcdTitle: "No LCD screens",

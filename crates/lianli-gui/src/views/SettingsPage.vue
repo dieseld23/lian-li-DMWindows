@@ -19,6 +19,7 @@ import { IS_WINDOWS } from "@/utils/platform";
 import { useTranslate } from "@/i18n";
 import { useLanguageStore, type LanguagePreference } from "@/stores/language";
 import { RELEASES_URL, useUpdatesStore } from "@/stores/updates";
+import { PROJECT_REPO, UPSTREAM_AUTHOR, UPSTREAM_REPO, WINDOWS_PORT_AUTHOR } from "@/utils/project";
 
 const t = useTranslate();
 const language = useLanguageStore();
@@ -30,7 +31,7 @@ const languageOptions = computed(() => [
   { label: "简体中文", value: "zh-CN" },
 ]);
 
-const REPO_URL = "https://github.com/sgtaziz/lian-li-linux";
+const repoUrl = (repo: string) => `https://github.com/${repo}`;
 const daemon = useDaemonStore();
 const config = useConfigStore();
 const thermal = useThermalStore();
@@ -164,7 +165,7 @@ function onHidBackend(v: "hidraw" | "rusb") {
       <div class="section-head">
         <h2 class="section-title">{{ t("settings.configuration.title") }}</h2>
       </div>
-      <div class="kv"><span class="muted">{{ t("settings.configuration.hidBackend") }}</span>
+      <div v-if="!IS_WINDOWS" class="kv"><span class="muted">{{ t("settings.configuration.hidBackend") }}</span>
         <n-select
           :value="config.config.hid_backend"
           :options="hidBackendOptions"
@@ -212,7 +213,7 @@ function onHidBackend(v: "hidraw" | "rusb") {
           {{ daemon.connected ? t("settings.daemon.connected") : t("common.offline") }}
         </span>
       </div>
-      <div class="kv"><span class="muted">{{ t("settings.daemon.socket") }}</span><span class="mono">{{ daemon.socketPath || "—" }}</span></div>
+      <div class="kv"><span class="muted">{{ t(IS_WINDOWS ? "settings.daemon.pipe" : "settings.daemon.socket") }}</span><span class="mono">{{ daemon.socketPath || "—" }}</span></div>
       <div class="kv"><span class="muted">{{ t("settings.daemon.version") }}</span><span>{{ daemon.version || t("common.unavailable") }}</span></div>
       <template v-if="daemon.info">
         <div class="kv"><span class="muted">{{ t("settings.daemon.mode") }}</span><span>{{ t(DAEMON_MODE_LABELS[daemon.info.mode]) }}</span></div>
@@ -311,12 +312,19 @@ function onHidBackend(v: "hidraw" | "rusb") {
         <h2 class="section-title">{{ t("settings.about.title") }}</h2>
       </div>
       <p class="about-line">
-        {{ t("settings.about.tagline") }}
+        {{ t(IS_WINDOWS ? "settings.about.taglineWindows" : "settings.about.tagline") }}
         <span class="muted"> · v{{ appVersion }}</span>
       </p>
-      <button class="repo-link" @click="openExternal(REPO_URL)">
-        <ExternalLink :size="13" /> github.com/sgtaziz/lian-li-linux
+      <p v-if="IS_WINDOWS" class="about-line">{{ t("settings.about.portBy", { name: WINDOWS_PORT_AUTHOR }) }}</p>
+      <button class="repo-link" @click="openExternal(repoUrl(PROJECT_REPO))">
+        <ExternalLink :size="13" /> github.com/{{ PROJECT_REPO }}
       </button>
+      <template v-if="IS_WINDOWS">
+        <p class="about-line">{{ t("settings.about.basedOn", { name: UPSTREAM_AUTHOR }) }}</p>
+        <button class="repo-link" @click="openExternal(repoUrl(UPSTREAM_REPO))">
+          <ExternalLink :size="13" /> github.com/{{ UPSTREAM_REPO }}
+        </button>
+      </template>
       <div class="kv">
         <span class="muted">{{ t("settings.about.updateCheck") }}</span>
         <n-switch

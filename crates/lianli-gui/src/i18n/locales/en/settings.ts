@@ -2,6 +2,7 @@ export default {
   tray: {
     closeToTray: "Keep running in the tray when closed",
     closeToTrayHint: "Shows a tray icon, and closing the window hides it there. Use Quit in the tray menu to exit. On GNOME, tray icons need the AppIndicator extension.",
+    closeToTrayHintWindows: "Shows a tray icon, and closing the window hides it there. Use Quit in the tray menu to exit.",
     unavailable: "No system tray is running. Your panel needs StatusNotifierItem support, such as the AppIndicator extension on GNOME.",
     icon: "Tray icon",
     iconHint: "Automatic follows your desktop's light or dark style. Choose Light for a dark panel and Dark for a light panel.",
@@ -47,6 +48,7 @@ export default {
     title: "Daemon Status",
     connected: "Connected",
     socket: "Socket",
+    pipe: "Pipe",
     version: "Daemon version",
     mode: "Configuration mode",
     file: "Configuration file",
@@ -82,6 +84,9 @@ export default {
   about: {
     title: "About",
     tagline: "Open-source Linux replacement for L-Connect 3",
+    taglineWindows: "Open-source Windows replacement for L-Connect 3",
+    portBy: "Windows port by {name}",
+    basedOn: "Based on the original Linux app by {name}",
     updateCheck: "Check for updates",
     updateCheckHint: "Checks GitHub for a newer release at most once a day.",
     updateAvailable: "Version {version} is available",

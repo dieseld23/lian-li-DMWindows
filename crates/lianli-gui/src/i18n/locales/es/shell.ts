@@ -39,10 +39,12 @@ const messages: typeof en = {
     daemonTitle: "No se puede conectar con el servicio",
     daemonBody:
       "Lian Li Linux necesita su servicio en segundo plano para controlar el hardware. Si no hay un servicio activo, elige uno de usuario o del sistema en Configuración. Si ya hay uno activo, ejecuta el Diagnóstico de Instalación o consulta la guía de solución de problemas.",
+    daemonBodyWindows: "Lian Li DM necesita su servicio en segundo plano para controlar el hardware. Inicia el servicio Lian Li DM Daemon en la app Servicios de Windows o vuelve a ejecutar el instalador. Si se detiene una y otra vez, consulta la guía de solución de problemas.",
     chooseService: "Elige un servicio",
     troubleshooting: "Guía de solución de problemas",
     devicesTitle: "No se encontraron dispositivos",
     devicesBody: "Ejecutar Diagnóstico de Instalación",
+    devicesBodyWindows: "El servicio está activo, pero no encontró hardware de Lian Li. Revisa el cable USB y cierra L-Connect; luego ejecuta el Diagnóstico de Instalación.",
     runHealth: "Ejecutar Diagnóstico de Instalación",
     goDevices: "Ir a Dispositivos",
     lcdTitle: "No hay pantallas LCD",

@@ -5,6 +5,7 @@ import { useThemeStore, type ThemePreference } from "@/stores/theme";
 import { useTrayStore, type TrayIconStyle } from "@/stores/tray";
 import { DEFAULT_ACCENT } from "@/theme/palette";
 import { useTranslate } from "@/i18n";
+import { IS_WINDOWS } from "@/utils/platform";
 
 const theme = useThemeStore();
 const tray = useTrayStore();
@@ -72,7 +73,7 @@ function onCustomPicked(value: string) {
     <div class="row">
       <div class="row-text">
         <span class="row-title">{{ t("settings.tray.closeToTray") }}</span>
-        <span class="row-hint">{{ tray.available ? t("settings.tray.closeToTrayHint") : t("settings.tray.unavailable") }}</span>
+        <span class="row-hint">{{ tray.available ? t(IS_WINDOWS ? "settings.tray.closeToTrayHintWindows" : "settings.tray.closeToTrayHint") : t("settings.tray.unavailable") }}</span>
       </div>
       <n-switch
         :value="tray.closeToTray"

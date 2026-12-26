@@ -5,6 +5,7 @@ const messages: typeof en = {
     closeToTray: "Mantener la app en la bandeja al cerrar",
     closeToTrayHint:
       "Al cerrar la ventana, la app se oculta y queda su icono en la bandeja. Usa Salir en el menú de la bandeja para cerrarla por completo. En GNOME, los iconos de bandeja requieren la extensión AppIndicator.",
+    closeToTrayHintWindows: "Al cerrar la ventana, la app se oculta y queda su icono en la bandeja. Usa Salir en el menú de la bandeja para cerrarla por completo.",
     unavailable:
       "No hay una bandeja del sistema activa. El panel necesita compatibilidad con StatusNotifierItem, como la que ofrece la extensión AppIndicator en GNOME.",
     icon: "Icono de la bandeja",
@@ -53,6 +54,7 @@ const messages: typeof en = {
     title: "Estado del daemon",
     connected: "Conectado",
     socket: "Socket",
+    pipe: "Canalización",
     version: "Versión del daemon",
     mode: "Modo de configuración",
     file: "Archivo de configuración",
@@ -92,6 +94,9 @@ const messages: typeof en = {
   about: {
     title: "Acerca de",
     tagline: "Alternativa de código abierto a L-Connect 3 para Linux",
+    taglineWindows: "Alternativa de código abierto a L-Connect 3 para Windows",
+    portBy: "Versión para Windows de {name}",
+    basedOn: "Basada en la app original para Linux de {name}",
     updateCheck: "Buscar actualizaciones",
     updateCheckHint: "Consulta GitHub para buscar versiones nuevas como máximo una vez al día.",
     updateAvailable: "La versión {version} está disponible",

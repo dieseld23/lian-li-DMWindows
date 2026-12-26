@@ -3,9 +3,10 @@ import { computed, ref } from "vue";
 import { invoke } from "@/utils/backendText";
 import { boundedFetch } from "@/utils/boundedFetch";
 import { readStoredJson, writeStoredJson } from "@/utils/storedPreference";
+import { PROJECT_REPO } from "@/utils/project";
 
-export const RELEASES_URL = "https://github.com/sgtaziz/lian-li-linux/releases";
-const LATEST_RELEASE_API = "https://api.github.com/repos/sgtaziz/lian-li-linux/releases/latest";
+export const RELEASES_URL = `https://github.com/${PROJECT_REPO}/releases`;
+const LATEST_RELEASE_API = `https://api.github.com/repos/${PROJECT_REPO}/releases/latest`;
 const ENABLED_KEY = "lianli-linux.updateCheck";
 const CACHE_KEY = "lianli-linux.updateCache";
 const DISMISSED_KEY = "lianli-linux.updateDismissed";
