@@ -64,6 +64,8 @@ if ($manifest -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"
     throw 'Could not read the version from Cargo.toml.'
 }
 $Version = $Matches[1]
+# Windows file version fields take numbers only, so a pre-release label stays out of them.
+$NumericVersion = ($Version -split '-')[0]
 
 $Stage = Join-Path $OutputDir 'stage'
 if (Test-Path $Stage) { Remove-Item $Stage -Recurse -Force }
@@ -131,7 +133,7 @@ finally {
 }
 
 Write-Host "Building the setup program for version $Version"
-& $Iscc "/DAppVersion=$Version" "/DStage=$Stage" "/O$OutputDir" /Qp (Join-Path $PSScriptRoot 'lian-li-dm.iss')
+& $Iscc "/DAppVersion=$Version" "/DAppNumericVersion=$NumericVersion" "/DStage=$Stage" "/O$OutputDir" /Qp (Join-Path $PSScriptRoot 'lian-li-dm.iss')
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
 
 $setup = Get-Item (Join-Path $OutputDir "LianLiDM-Setup-$Version.exe")

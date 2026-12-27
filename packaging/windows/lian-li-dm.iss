@@ -1,8 +1,11 @@
 ; Setup program for Lian Li DM. Build it with build-installer.ps1, which
-; stages the files and passes AppVersion and Stage.
+; stages the files and passes AppVersion, AppNumericVersion and Stage.
 
 #ifndef AppVersion
   #error AppVersion is not defined. Build through build-installer.ps1.
+#endif
+#ifndef AppNumericVersion
+  #error AppNumericVersion is not defined. Build through build-installer.ps1.
 #endif
 #ifndef Stage
   #error Stage is not defined. Build through build-installer.ps1.
@@ -24,7 +27,7 @@ AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppName}
 AppPublisherURL={#ProjectUrl}
 AppSupportURL={#ProjectUrl}/issues
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppNumericVersion}
 ; The service runs as SYSTEM from this folder, so it stays where only administrators can write.
 DefaultDirName={autopf}\{#AppName}
 DisableDirPage=yes
