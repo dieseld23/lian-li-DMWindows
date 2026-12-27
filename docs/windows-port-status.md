@@ -640,3 +640,27 @@ display on screen.
 Known gap: `packaging/debian/build.sh` accepts only a plain `X.Y.Z` workspace
 version and stops with an error on `0.1.0-alpha`. The Arch and Fedora recipes
 still name 1.4.0. No Linux packages are published from this repository.
+
+## Pump curve on hardware (2026-12-27)
+
+A setup file built from the branch after the release (0.1.0-alpha plus the
+pump curve and per-group temperature change) was installed on the
+development PC over the published 0.1.0-alpha. Read from the installed
+service afterwards: the HydroShift LCD pump is set to its own curve, the
+curve and its CPU temperature source survived in the settings file, the pump
+ran at 2,580 rpm at 53 °C where the curve asks for about 27% of its range
+(2,620 rpm), and the pump's reading is published in `channel_temperatures`.
+The three wireless fan groups kept following their curves.
+
+Before that install, the published 0.1.0-alpha ran with settings saved by a
+newer test daemon. It did not know the pump's own curve and held the pump at
+full speed (3,780 rpm), reported as "Cooling fallback active". This is the
+expected result of running an older build on newer settings.
+
+The update notice ignores a cached answer from another repository. Builds
+before 2026-12-26 checked the original project's releases and cached 1.4.0,
+which the 0.1.0-alpha app then offered as an update.
+
+Not checked: a fan group or the AIO's fans on a sensor of their own, a lost
+sensor on the pump's curve, and editing the pump's curve in the installed
+app.
