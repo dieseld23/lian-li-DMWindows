@@ -16,7 +16,11 @@ pub fn resolve_sensor(source: &SensorSource, divider: usize) -> Option<ResolvedS
             divider,
         }),
         #[cfg(windows)]
-        SensorSource::Hwmon { name, label, .. } => super::windows::resolve_hwmon(name, label),
+        SensorSource::Hwmon {
+            name,
+            label,
+            device_path,
+        } => super::windows::resolve_hwmon(name, label, device_path),
         #[cfg(unix)]
         SensorSource::Hwmon {
             name,

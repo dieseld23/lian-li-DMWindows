@@ -43,6 +43,9 @@ export default {
     hardwareVideo: "Hardware video acceleration",
     hardwareVideoHint: "Uses available GPU video encoders and decoders, with software fallback. Save to apply to active streams.",
     hardwareVideoUpdate: "Update the daemon to manage hardware video from Settings.",
+    unconfirmedBoardSensors: "Read motherboard sensors on unconfirmed hardware",
+    unconfirmedBoardSensorsHint:
+      "Off by default. Motherboard sensor chips that nobody has confirmed with this app are identified but not read. Turn this on to read them; their sensors are marked as unconfirmed. Save to apply.",
   },
   daemon: {
     title: "Daemon Status",

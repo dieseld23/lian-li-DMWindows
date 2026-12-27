@@ -198,6 +198,17 @@ function onHidBackend(v: "hidraw" | "rusb") {
       </div>
       <p class="hint">{{ t("settings.configuration.hardwareVideoHint") }}</p>
       <p v-if="daemon.connected && !daemon.info?.capabilities.includes('hardware_video')" class="hint">{{ t("settings.configuration.hardwareVideoUpdate") }}</p>
+      <template v-if="daemon.info?.capabilities.includes('unconfirmed_board_sensors')">
+        <div class="kv">
+          <span class="muted">{{ t("settings.configuration.unconfirmedBoardSensors") }}</span>
+          <n-switch
+            :value="config.config.unconfirmed_board_sensors ?? false"
+            :aria-label="t('settings.configuration.unconfirmedBoardSensors')"
+            @update:value="(v: boolean) => { config.config.unconfirmed_board_sensors = v; config.markDirty(); }"
+          />
+        </div>
+        <p class="hint">{{ t("settings.configuration.unconfirmedBoardSensorsHint") }}</p>
+      </template>
     </section>
 
     <ServiceStatus v-if="!IS_WINDOWS" />

@@ -24,7 +24,10 @@ use std::path::Path;
 /// caller that walks hwmon sees them.
 #[cfg(windows)]
 pub fn walk_hwmon(_gpu_names: &HashMap<String, String>) -> Vec<SensorInfo> {
-    crate::sensors::windows::enumerate_cpu()
+    let mut sensors = crate::sensors::windows::enumerate_cpu();
+    sensors.extend(crate::sensors::windows::enumerate_board());
+    sensors.extend(crate::sensors::windows::enumerate_drives());
+    sensors
 }
 
 #[cfg(unix)]

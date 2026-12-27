@@ -1087,6 +1087,7 @@ impl ServiceManager {
                     return false;
                 }
                 self.cleaner_reload_pending = false;
+                lianli_shared::sensors::start_board_sensors(cfg.unconfirmed_board_sensors);
                 self.desktop_displays
                     .set_video_policy(cfg.hardware_video, cfg.default_fps);
                 self.desktop_displays.set_h264_disabled(&cfg.h264_disabled);

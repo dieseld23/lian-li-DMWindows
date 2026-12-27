@@ -49,6 +49,9 @@ const messages: typeof en = {
     hardwareVideoHint:
       "Utiliza los codificadores y decodificadores de la GPU disponibles, con alternativa por software. Guarda para aplicarlo a las transmisiones activas.",
     hardwareVideoUpdate: "Actualiza el daemon para administrar el video por hardware desde Configuración.",
+    unconfirmedBoardSensors: "Leer los sensores de la placa base en hardware no confirmado",
+    unconfirmedBoardSensorsHint:
+      "Desactivado de forma predeterminada. Los chips de sensores de la placa base que nadie ha confirmado con esta aplicación se identifican, pero no se leen. Activa esta opción para leerlos; sus sensores se marcan como no confirmados. Guarda para aplicar.",
   },
   daemon: {
     title: "Estado del daemon",

@@ -630,6 +630,7 @@ export interface AppConfig {
   turn_off_lcds_on_shutdown: boolean;
   default_fps: number;
   hardware_video: boolean;
+  unconfirmed_board_sensors?: boolean;
   hid_backend: "hidraw" | "rusb";
   lcds: LcdConfig[];
   fan_curves: FanCurve[];

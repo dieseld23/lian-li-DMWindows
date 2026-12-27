@@ -71,6 +71,16 @@ pub struct DaemonState {
 }
 
 pub fn build_info() -> lianli_shared::daemon::DaemonBuildInfo {
+    let mut info = base_build_info();
+    // Linux reads motherboard sensors through the kernel, so the setting has no use there.
+    if cfg!(windows) {
+        info.capabilities
+            .push(lianli_shared::daemon::UNCONFIRMED_BOARD_SENSORS.into());
+    }
+    info
+}
+
+fn base_build_info() -> lianli_shared::daemon::DaemonBuildInfo {
     lianli_shared::daemon::DaemonBuildInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         protocol_version: IPC_PROTOCOL_VERSION,

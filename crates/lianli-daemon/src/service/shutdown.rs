@@ -61,6 +61,8 @@ impl ServiceManager {
         // Controllers (fan / AIO / RGB / direct-color writer)
         self.controllers.shutdown();
         mark("controllers", t0);
+        lianli_shared::sensors::stop_board_sensors();
+        mark("board_sensors", t0);
         drop(std::mem::take(&mut self.media_preparation));
 
         // Drop RGB controller reference from IPC state before clearing the

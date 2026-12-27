@@ -29,6 +29,36 @@ pub use picker::{
     find_default_cpu_temp, find_default_gpu_temp, infer_sensor_category, pick_source_for_category,
 };
 pub use read::{get_mem_usage, read_sensor_reading, read_sensor_value, SensorReading};
+
+/// Starts the sensors that the daemon alone may read: the motherboard's
+/// sensor chip and drive temperatures. `allow_unconfirmed` also reads chips
+/// whose reader nobody has confirmed on real hardware. Call it again when
+/// the setting changes. It does nothing off Windows, where the kernel
+/// provides these sensors.
+pub fn start_board_sensors(allow_unconfirmed: bool) {
+    #[cfg(windows)]
+    windows::start(allow_unconfirmed);
+    #[cfg(not(windows))]
+    let _ = allow_unconfirmed;
+}
+
+/// Average CPU package power in watts since the previous call, where the
+/// processor's energy counter can be read: Windows with PawnIO, as a service
+/// or administrator. `None` otherwise and on the first call. Meant for one
+/// caller at a steady pace.
+pub fn cpu_power_watts() -> Option<f32> {
+    #[cfg(windows)]
+    return windows::cpu_power_watts();
+    #[cfg(not(windows))]
+    None
+}
+
+/// Ends what `start_board_sensors` started. Call it at daemon shutdown,
+/// after everything that reads sensors has stopped.
+pub fn stop_board_sensors() {
+    #[cfg(windows)]
+    windows::stop();
+}
 pub use resolve::{
     coolant_runtime_path, pump_runtime_path, resolve_sensor, write_coolant_reading,
     write_coolant_temp, write_pump_reading,
@@ -110,6 +140,13 @@ pub struct SensorName {
 }
 
 impl SensorName {
+    pub fn new(device_name: impl Into<String>, sensor_name: impl Into<String>) -> Self {
+        Self {
+            device_name: device_name.into(),
+            sensor_name: sensor_name.into(),
+        }
+    }
+
     pub fn get_device_name(&self) -> &str {
         &self.device_name
     }
@@ -180,6 +217,20 @@ pub struct RateState {
 pub enum ResolvedSensor {
     #[cfg(windows)]
     CpuTemperature,
+    /// A temperature input of the motherboard's sensor chip.
+    #[cfg(windows)]
+    BoardTemperature {
+        chip: String,
+        number: u8,
+    },
+    #[cfg(windows)]
+    CpuDieTemperature {
+        die: u8,
+    },
+    #[cfg(windows)]
+    DriveTemperature {
+        identity: String,
+    },
     SysfsFile {
         path: PathBuf,
         divider: usize,

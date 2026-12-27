@@ -15,7 +15,7 @@ use windows_sys::Win32::System::Ioctl::{
 use windows_sys::Win32::System::IO::DeviceIoControl;
 
 const HARDWARE_INTERFACE: u8 = 1;
-const MAX_DRIVES: u32 = 32;
+pub(crate) const MAX_DRIVES: u32 = 32;
 const FILE_SHARE_READ_WRITE: u32 = 3;
 
 pub(crate) struct Interface {
@@ -72,8 +72,8 @@ pub(crate) fn busiest_interface() -> Option<String> {
         .map(|interface| interface.alias)
 }
 
-fn open_device(name: &str) -> std::io::Result<File> {
-    // No access rights are needed to query counters or the device number.
+pub(crate) fn open_device(name: &str) -> std::io::Result<File> {
+    // No access rights are needed to query counters, properties or the device number.
     std::fs::OpenOptions::new()
         .access_mode(0)
         .share_mode(FILE_SHARE_READ_WRITE)
@@ -102,7 +102,7 @@ fn query<T: Default>(device: &File, control: u32) -> std::io::Result<T> {
     Ok(output)
 }
 
-fn drive_name(number: u32) -> String {
+pub(crate) fn drive_name(number: u32) -> String {
     format!("PhysicalDrive{number}")
 }
 

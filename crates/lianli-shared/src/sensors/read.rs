@@ -19,6 +19,10 @@ pub fn read_sensor_reading(resolved: &ResolvedSensor) -> anyhow::Result<SensorRe
     if let ResolvedSensor::RuntimeFile(path) = resolved {
         return read_runtime_reading(path);
     }
+    #[cfg(windows)]
+    if let Some(reading) = super::windows::timed_reading(resolved) {
+        return reading;
+    }
     let observed_at = Instant::now();
     Ok(SensorReading {
         value: read_sensor_value(resolved)?,
@@ -50,6 +54,12 @@ pub fn read_sensor_value(resolved: &ResolvedSensor) -> anyhow::Result<f32> {
     match resolved {
         #[cfg(windows)]
         ResolvedSensor::CpuTemperature => super::windows::cpu_temperature(),
+        #[cfg(windows)]
+        ResolvedSensor::CpuDieTemperature { die } => super::windows::cpu_die_temperature(*die),
+        #[cfg(windows)]
+        ResolvedSensor::BoardTemperature { .. } | ResolvedSensor::DriveTemperature { .. } => {
+            read_sensor_reading(resolved).map(|reading| reading.value)
+        }
         ResolvedSensor::SysfsFile { path, divider, .. } => {
             let content = std::fs::read_to_string(path)
                 .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
@@ -130,15 +140,36 @@ fn nvidia_cache_get(index: u32, metric: NvidiaMetric) -> anyhow::Result<SensorRe
     let cache = NVIDIA_CACHE.get_or_init(|| {
         let cache: NvidiaCache = Arc::new(Mutex::new(HashMap::new()));
         let cache_clone = Arc::clone(&cache);
-        std::thread::spawn(move || loop {
-            let observed_at = Instant::now();
-            if let Ok(values) = query_nvidia_smi_all() {
-                *cache_clone.lock().unwrap() = values
-                    .into_iter()
-                    .map(|(key, value)| (key, SensorReading { value, observed_at }))
-                    .collect();
+        std::thread::spawn(move || {
+            let mut failing_since: Option<Instant> = None;
+            loop {
+                let observed_at = Instant::now();
+                match query_nvidia_smi_all() {
+                    Ok(values) => {
+                        if let Some(since) = failing_since.take() {
+                            tracing::warn!(
+                                "NVIDIA readings are back after {:.1} s without one",
+                                since.elapsed().as_secs_f32()
+                            );
+                        }
+                        *cache_clone.lock().unwrap() = values
+                            .into_iter()
+                            .map(|(key, value)| (key, SensorReading { value, observed_at }))
+                            .collect();
+                    }
+                    // Logged once per outage: this loop runs every second.
+                    Err(error) => {
+                        if failing_since.is_none() {
+                            failing_since = Some(observed_at);
+                            tracing::warn!(
+                                "NVIDIA query failed after {:.1} s: {error:#}",
+                                observed_at.elapsed().as_secs_f32()
+                            );
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(1));
             }
-            std::thread::sleep(Duration::from_secs(1));
         });
         cache
     });

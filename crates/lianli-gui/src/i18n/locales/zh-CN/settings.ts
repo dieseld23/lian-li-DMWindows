@@ -45,6 +45,9 @@ const messages: typeof en = {
     hardwareVideo: "硬件视频加速",
     hardwareVideoHint: "使用可用的 GPU 视频编码器和解码器，不可用时回退到软件处理。保存后应用到正在进行的串流。",
     hardwareVideoUpdate: "更新守护进程后才能在设置中管理硬件视频加速。",
+    unconfirmedBoardSensors: "在未确认的硬件上读取主板传感器",
+    unconfirmedBoardSensorsHint:
+      "默认关闭。尚未有人用本应用确认过的主板传感器芯片只会被识别，不会被读取。开启后将读取这些芯片，其传感器会标记为未确认。保存后生效。",
   },
   daemon: {
     title: "守护进程状态",

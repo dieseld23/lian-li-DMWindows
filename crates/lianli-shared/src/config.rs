@@ -262,6 +262,10 @@ pub struct AppConfig {
     pub default_fps: f32,
     #[serde(default)]
     pub hardware_video: bool,
+    /// Windows only: also read motherboard sensor chips whose reader nobody
+    /// has confirmed on real hardware.
+    #[serde(default)]
+    pub unconfirmed_board_sensors: bool,
     #[serde(default, skip_serializing)]
     pub hid_driver: Option<String>,
     #[serde(default)]
@@ -326,6 +330,7 @@ impl Default for AppConfig {
             turn_off_lcds_on_shutdown: default_true(),
             default_fps: default_fps(),
             hardware_video: false,
+            unconfirmed_board_sensors: false,
             hid_driver: None,
             hid_backend: HidBackend::default(),
             lcds: Vec::new(),
@@ -660,6 +665,18 @@ mod pump_curve_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unconfirmed_board_sensors_default_off_in_old_files() {
+        let legacy: super::AppConfig = serde_json::from_str("{}").unwrap();
+        assert!(!legacy.unconfirmed_board_sensors);
+        assert!(!super::AppConfig::default().unconfirmed_board_sensors);
+        let chosen: super::AppConfig =
+            serde_json::from_str(r#"{"unconfirmed_board_sensors":true}"#).unwrap();
+        assert!(chosen.unconfirmed_board_sensors);
+        let encoded = serde_json::to_value(&chosen).unwrap();
+        assert_eq!(encoded["unconfirmed_board_sensors"], true);
+    }
+
     #[test]
     fn hardware_video_defaults_off_and_round_trips_explicit_choices() {
         let legacy: super::AppConfig = serde_json::from_str("{}").unwrap();

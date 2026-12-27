@@ -23,6 +23,7 @@ function defaultConfig(): AppConfig {
     turn_off_lcds_on_shutdown: true,
     default_fps: 30,
     hardware_video: false,
+    unconfirmed_board_sensors: false,
     hid_backend: "hidraw",
     lcds: [],
     fan_curves: [],
@@ -66,6 +67,17 @@ export const useConfigStore = defineStore("config", () => {
   const presets = ref<RgbPreset[]>([]);
   const pwmHeaders = ref<PwmHeader[]>([]);
   let editRevision = 0;
+  let savedUnconfirmedSensors = false;
+
+  /** The daemon looks for the motherboard's sensor chip again after that setting changes, which takes a moment. */
+  function refreshSensorsSoon() {
+    for (const delay of [3000, 10000]) {
+      setTimeout(async () => {
+        const fresh = await ipc.request<SensorInfo[]>("ListSensors").catch(() => null);
+        if (fresh) sensors.value = fresh;
+      }, delay);
+    }
+  }
 
   function markDirty() {
     editRevision++;
@@ -79,6 +91,7 @@ export const useConfigStore = defineStore("config", () => {
   /** Replace the entire config object (used after a daemon reload). */
   function replace(next: AppConfig) {
     savedLcds.value = structuredClone(next.lcds);
+    savedUnconfirmedSensors = next.unconfirmed_board_sensors ?? false;
     Object.assign(config, defaultConfig(), next);
     dirty.value = false;
     dirtyPages.value = [];
@@ -163,7 +176,9 @@ export const useConfigStore = defineStore("config", () => {
     }
     dirty.value = false;
     dirtyPages.value = [];
+    const sensorsWillChange = (payload.unconfirmed_board_sensors ?? false) !== savedUnconfirmedSensors;
     await load({ keepDraft: true });
+    if (sensorsWillChange) refreshSensorsSoon();
     return !dirty.value;
   }
 
