@@ -16,6 +16,8 @@ const RETRY_INTERVAL_MS = 60 * 60 * 1000;
 interface CachedRelease {
   checkedAt: number;
   version: string | null;
+  // An answer from another repository's releases says nothing about this one's.
+  repo: string;
 }
 
 export function parseVersion(value: string): number[] | null {
@@ -47,10 +49,11 @@ export function isNewer(candidate: string, current: string): boolean {
 
 function readCache(): CachedRelease | null {
   const value = readStoredJson(CACHE_KEY) as Partial<CachedRelease> | null;
-  if (typeof value?.checkedAt !== "number") return null;
+  if (typeof value?.checkedAt !== "number" || value.repo !== RELEASE_REPO) return null;
   return {
     checkedAt: value.checkedAt,
     version: typeof value.version === "string" ? normalizeVersion(value.version) : null,
+    repo: RELEASE_REPO,
   };
 }
 
@@ -88,7 +91,8 @@ export const useUpdatesStore = defineStore("updates", () => {
       // A failed check is recorded so it retries after an hour rather than on every start.
       const checkedAt = version === undefined ? Date.now() - CHECK_INTERVAL_MS + RETRY_INTERVAL_MS : Date.now();
       if (version) latest.value = version;
-      writeStoredJson(CACHE_KEY, { checkedAt, version: version ?? latest.value });
+      const entry: CachedRelease = { checkedAt, version: version ?? latest.value, repo: RELEASE_REPO };
+      writeStoredJson(CACHE_KEY, entry);
     } catch {
       // The running version is unavailable; the next interval retries.
     } finally {
