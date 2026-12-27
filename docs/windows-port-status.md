@@ -604,3 +604,39 @@ without this change (8 of 8 runs without it), and passes inside the full
 suite, so it depends on timing and is not caused by this change.
 
 Not checked: on hardware or in the installed app.
+
+## First release, 0.1.0-alpha (2026-12-27)
+
+The port has its own version numbers from here on. The workspace version is
+`0.1.0-alpha`; it is based on version 1.4.0 of the original app. The setup
+script passes Inno Setup a numbers-only version for the file version fields.
+The app's update check now looks at this repository's releases on every
+platform and accepts a pre-release running version: a release with the same
+numbers replaces its own pre-release.
+
+The release is tagged `v0.1.0-alpha` and marked as a pre-release. It is built
+from the source of the first setup program (commit 71cb5bc) plus the two
+version commits, so it does not contain the pump curve and per-group
+temperature change above. The upstream release workflow skips tag pushes
+outside the original repository.
+
+How it was built: `cargo build --release --locked -p lianli-daemon -p
+lianli-gui` with `RUSTFLAGS` set to the flags from `.cargo/config.toml` plus
+`--remap-path-prefix` for the user profile folder and the build folder, so
+the programs do not contain the build machine's paths. Then
+`packaging\windows\build-installer.ps1`.
+
+Checked: neither program contains the user profile path. In Windows Sandbox,
+without devices: silent install (service running as LocalSystem with
+automatic start, Start menu and desktop shortcuts, installed apps entry
+"Lian Li DM 0.1.0-alpha"), install over the running install (settings kept),
+silent uninstall (service, files and shortcuts gone, settings kept), and the
+service log request from an administrator and a standard account.
+
+Not checked: this setup file on a PC with devices attached, the wizard past
+its WebView2 warning (Sandbox has no usable WebView2), and the app's version
+display on screen.
+
+Known gap: `packaging/debian/build.sh` accepts only a plain `X.Y.Z` workspace
+version and stops with an error on `0.1.0-alpha`. The Arch and Fedora recipes
+still name 1.4.0. No Linux packages are published from this repository.

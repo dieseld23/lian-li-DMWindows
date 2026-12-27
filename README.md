@@ -9,11 +9,13 @@
   Fan speed control, RGB/LED effects, LCD streaming, and sensor gauges for Lian Li devices, without L-Connect.
 </p>
 
-> **Status: early port, first draft of this README.** This is the same app as
+> **Status: alpha.** The first Windows release, 0.1.0-alpha, is on the
+> [Releases page](https://github.com/dieseld23/lian-li-DMWindows/releases).
+> This is the same app as
 > [sgtaziz/lian-li-linux](https://github.com/sgtaziz/lian-li-linux), ported to
 > run natively on Windows. All credit for the app, the device protocols and the
-> interface goes to the original project. The port builds and runs, but only a
-> few devices and features have been tried on Windows so far. See
+> interface goes to the original project. Only a few devices and features have
+> been tried on Windows so far, on one PC. See
 > [What works on Windows](#what-works-on-windows) before relying on it for
 > cooling.
 
@@ -38,7 +40,7 @@ setting.
 
 **Contents:** [Why a Windows port](#why-a-windows-port) · [What it does](#what-it-does) ·
 [What works on Windows](#what-works-on-windows) · [Supported devices](#supported-devices) ·
-[Requirements](#requirements) · [Building](#building) · [Running](#running) ·
+[Requirements](#requirements) · [Installing](#installing) · [Building](#building) · [Running](#running) ·
 [Cooling safety](#cooling-safety) · [Security](#security) ·
 [Differences from the Linux app](#differences-from-the-linux-app) · [Credits](#credits)
 
@@ -82,12 +84,13 @@ TX/RX dongles, three UNI FAN TL wireless groups and a HydroShift LCD AIO.
 | App window, tray icon, dark and light theme, accent color | Works |
 | Sensors: CPU usage, memory, NVIDIA GPU, network and disk rates | Works |
 | CPU temperature on AMD Ryzen (through the PawnIO driver) | Works when the daemon runs as the service |
-| Temperature-driven fan curves | Not yet tested |
+| Temperature-driven fan curves | Work on the wireless fan groups |
+| AIO pump on a curve | Works on the HydroShift LCD AIO. Fixed speed and motherboard sync are not yet tested |
+| LCD images, video and sensor gauges | Reported working. Custom templates are not yet tested |
+| LCD pixel cleaner | Runs on the HydroShift LCD AIO |
 | Lighting effects | Not yet tested |
-| LCD images, video and templates | Not yet tested |
-| AIO pump control | Not yet tested |
-| Running as a Windows service | Works. Starting at boot is configured but has not been through a restart yet |
-| Installer | Install and uninstall scripts; no packaged installer yet |
+| Running as a Windows service | Works. Starting at boot is configured but not yet confirmed after a restart |
+| Setup program | In [Releases](https://github.com/dieseld23/lian-li-DMWindows/releases). Installing, updating in place and uninstalling were tested in Windows Sandbox, without devices attached |
 | Intel CPU temperature, motherboard sensors, motherboard fan-header sync | Not available yet |
 | LCD template catalog downloads | Not available yet |
 | Using a screen as an extra monitor (Desktop mode) | Not available on Windows |
@@ -150,12 +153,13 @@ If you try a device on Windows, please report the result.
 ## Requirements
 
 - **Windows 10 or 11, 64-bit.** The app window uses the WebView2 runtime,
-  which Windows 11 includes.
+  which Windows 11 includes. The setup program warns when it is missing.
 - **L-Connect stopped.** Only one program can control the devices. The daemon
   refuses to start while the `LConnectService` or `LConnectServiceWatcher`
   service is running. Stop them and set them to Manual or Disabled in the
   Windows Services console.
-- **FFmpeg** shared libraries on `PATH`, for video and GIF playback on LCDs.
+- **FFmpeg**, for video and GIF playback on LCDs. The setup program includes
+  it. A build from source needs the FFmpeg shared libraries on `PATH`.
 - **[PawnIO](https://pawnio.eu)** if you want CPU temperature on AMD Ryzen.
   It is a signed kernel driver that this project does not bundle. Without it,
   fan curves can still follow the GPU temperature.
@@ -163,10 +167,36 @@ If you try a device on Windows, please report the result.
 No driver change is needed for the devices themselves. Windows already binds
 them to WinUSB or its HID driver.
 
+## Installing
+
+Download `LianLiDM-Setup-0.1.0-alpha.exe` from the
+[Releases page](https://github.com/dieseld23/lian-li-DMWindows/releases) and
+run it. It needs administrator rights.
+
+- **It is not code signed.** Windows SmartScreen shows "Windows protected your
+  PC". Choose **More info**, then **Run anyway**. Each release lists the
+  file's SHA-256, which you can compare with
+  `Get-FileHash .\LianLiDM-Setup-0.1.0-alpha.exe` in PowerShell.
+- **What it installs.** The daemon, the app and FFmpeg go to
+  `C:\Program Files\Lian Li DM`. The daemon is registered as the
+  `LianLIDMDaemon` service, which starts with Windows. The app gets a Start
+  menu entry and, if you tick it, a desktop shortcut.
+- **L-Connect.** If L-Connect is installed, the setup program offers to set
+  its services to start manually, so they do not block the daemon at boot.
+  If L-Connect is running during the install, the daemon takes over the
+  devices once you close L-Connect or restart Windows.
+- **CPU temperature.** If PawnIO is not installed, the last page offers to
+  open its download page.
+- **Updating and removing.** Run a newer setup program to update in place.
+  Remove it from Windows' installed apps; it asks whether to keep your
+  settings.
+
+The port has its own version numbers, starting at 0.1.0-alpha. It is based on
+version 1.4.0 of the original app.
+
 ## Building
 
-There is no prebuilt download yet. Build from source, then install with the
-script described under [Running](#running):
+To build from source instead of using the release:
 
 1. Install [Rust](https://rustup.rs), the Visual Studio 2022 C++ Build Tools,
    CMake, NASM, LLVM, Node.js and the FFmpeg shared build.
@@ -306,6 +336,11 @@ checked on real hardware as described above.
 CPU temperature reading uses the [PawnIO](https://pawnio.eu) driver and its
 `AMDFamily17` module by namazso (LGPL-2.1-or-later, license in
 `crates/lianli-shared/vendor/pawnio`).
+
+The setup program also installs an unmodified [FFmpeg](https://ffmpeg.org)
+build that includes GPL components, licensed under the GNU General Public
+License, version 3 or later. Its license and a note naming the exact build
+and its source are installed in the `licenses` folder.
 
 ## License
 
