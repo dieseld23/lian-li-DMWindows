@@ -202,6 +202,36 @@ fn write_fd_timed(
     }
 }
 
+/// hidapi leaves a timed-out Windows read pending, and Windows cancels a
+/// thread's pending reads when the thread exits. The next read on the handle
+/// then reports that cancellation once, with the handle still good, and the
+/// read after it starts afresh. A second failure is left to the caller.
+fn retry_cancelled_read(
+    mut read: impl FnMut() -> Result<usize, TransportError>,
+) -> Result<usize, TransportError> {
+    match read() {
+        Err(error) if cancelled_with_its_thread(&error) => {
+            tracing::debug!(
+                "Hidraw read was cancelled with the thread that started it; reading again"
+            );
+            read()
+        }
+        result => result,
+    }
+}
+
+#[cfg(windows)]
+fn cancelled_with_its_thread(error: &TransportError) -> bool {
+    // ERROR_OPERATION_ABORTED, the only detail hidapi passes on, as text.
+    matches!(error, TransportError::Read(message)
+        if message.contains("GetOverlappedResult") && message.contains("(0x000003E3)"))
+}
+
+#[cfg(not(windows))]
+fn cancelled_with_its_thread(_: &TransportError) -> bool {
+    false
+}
+
 impl HidTransport for HidrawTransport {
     fn write_timeout(
         &mut self,
@@ -233,9 +263,11 @@ impl HidTransport for HidrawTransport {
     fn read_timeout(&mut self, buf: &mut [u8], timeout_ms: i32) -> Result<usize, TransportError> {
         self.with_reopen(
             |s| {
-                s.device
-                    .read_timeout(buf, timeout_ms)
-                    .map_err(|e| TransportError::Read(e.to_string()))
+                retry_cancelled_read(|| {
+                    s.device
+                        .read_timeout(buf, timeout_ms)
+                        .map_err(|e| TransportError::Read(e.to_string()))
+                })
             },
             "read_timeout",
         )
@@ -375,6 +407,61 @@ mod tests {
         assert!(
             elapsed < std::time::Duration::from_millis(2_000),
             "exceeded deadline: {elapsed:?}"
+        );
+    }
+}
+
+#[cfg(all(test, windows))]
+mod cancelled_read_tests {
+    use super::*;
+
+    const ABORTED: &str = "hidapi error: hid_read_timeout/GetOverlappedResult: (0x000003E3) The I/O operation has been aborted because of either a thread exit or an application request.";
+
+    fn reads(
+        mut outcomes: Vec<Result<usize, TransportError>>,
+    ) -> (usize, Result<usize, TransportError>) {
+        let mut calls = 0;
+        let result = retry_cancelled_read(|| {
+            calls += 1;
+            outcomes.remove(0)
+        });
+        (calls, result)
+    }
+
+    #[test]
+    fn a_read_cancelled_with_its_thread_is_read_again_on_the_same_handle() {
+        let (calls, result) = reads(vec![Err(TransportError::Read(ABORTED.into())), Ok(7)]);
+        assert_eq!(calls, 2);
+        assert!(matches!(result, Ok(7)), "got {result:?}");
+    }
+
+    #[test]
+    fn a_second_cancellation_is_reported_so_the_handle_gets_reopened() {
+        let (calls, result) = reads(vec![
+            Err(TransportError::Read(ABORTED.into())),
+            Err(TransportError::Read(ABORTED.into())),
+        ]);
+        assert_eq!(calls, 2);
+        assert!(
+            matches!(result, Err(TransportError::Read(_))),
+            "got {result:?}"
+        );
+    }
+
+    #[test]
+    fn any_other_read_failure_is_reported_at_once() {
+        let unplugged = "hidapi error: hid_read_timeout/GetOverlappedResult: (0x0000048F) The device is not connected.";
+        let (calls, result) = reads(vec![Err(TransportError::Read(unplugged.into())), Ok(7)]);
+        assert_eq!(calls, 1);
+        assert!(
+            matches!(result, Err(TransportError::Read(_))),
+            "got {result:?}"
+        );
+        let (calls, result) = reads(vec![Err(TransportError::Timeout), Ok(7)]);
+        assert_eq!(calls, 1);
+        assert!(
+            matches!(result, Err(TransportError::Timeout)),
+            "got {result:?}"
         );
     }
 }
