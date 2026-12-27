@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ChevronDown, ChevronRight, Fan, Info } from "lucide-vue-next";
+import { ChevronDown, ChevronRight, Fan } from "lucide-vue-next";
 import type { DeviceInfo, FanGroup, FanSpeed, PwmHeader, SensorSource } from "@/types";
 import { MB_SYNC_KEY, MB_SYNC_PREFIX } from "@/types";
 import { decodeSpeedMode, fillSlots, isMbSyncGroup, speedModeOf } from "./speedMode";
@@ -263,11 +263,6 @@ function onAllKind(kind: ModeKind) {
       </div>
     </div>
 
-    <p v-if="!mbAvailable" class="unavailable-note">
-      <Info :size="16" :stroke-width="2.2" aria-hidden="true" />
-      <span>{{ t("fans.groupCard.mbUnavailable") }}</span>
-    </p>
-
     <ChannelSensor
       v-if="expanded && followsCurve"
       :model-value="group.temp_source"
@@ -459,23 +454,6 @@ function onAllKind(kind: ModeKind) {
 .slot-icon.kind-failing {
   background: color-mix(in srgb, var(--warning) 18%, var(--md-surface-container-high));
   color: var(--warning);
-}
-.unavailable-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: 14px;
-  background: var(--md-surface-container-high);
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--md-on-surface-variant);
-}
-.unavailable-note svg {
-  flex-shrink: 0;
-  margin-top: 1px;
-  color: var(--md-primary);
 }
 .slot-text {
   display: flex;
