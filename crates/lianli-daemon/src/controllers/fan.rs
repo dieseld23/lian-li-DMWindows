@@ -1,13 +1,14 @@
 #[cfg(test)]
 use super::cooling::TEMPERATURE_GRACE;
 use super::cooling::{
-    current_curve_temperatures, curve_sources, mark_evaluated, FirstSamples, TemperatureState,
+    channel_reading, current_curve_temperatures, curve_sources, mark_evaluated, FirstSamples,
+    TemperatureState,
 };
 use crate::service::suspend::ResumeWatch;
 use crate::service::DaemonEvent;
 use lianli_devices::traits::FanDevice;
 use lianli_devices::wireless::{build_payload, SensorSnapshot, WirelessController};
-use lianli_shared::fan::{interpolate_curve, FanConfig, FanCurve, FanSpeed};
+use lianli_shared::fan::{interpolate_curve, FanConfig, FanCurve, FanGroup, FanSpeed};
 use lianli_shared::ipc::CurveTemperature;
 use lianli_shared::sensors::{self, picker, ResolvedSensor, SensorInfo, SensorSource};
 use parking_lot::Mutex;
@@ -30,11 +31,16 @@ pub struct FanController {
     thread: Option<JoinHandle<()>>,
     daemon_tx: Option<Sender<DaemonEvent>>,
     curve_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
+    channel_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
 }
 
 impl FanController {
     pub fn curve_temperatures(&self) -> HashMap<String, CurveTemperature> {
         self.curve_temperatures.lock().clone()
+    }
+
+    pub fn channel_temperatures(&self) -> HashMap<String, CurveTemperature> {
+        self.channel_temperatures.lock().clone()
     }
 
     pub fn matches_config(&self, config: &lianli_shared::config::AppConfig) -> bool {
@@ -74,6 +80,7 @@ impl FanController {
             thread: None,
             daemon_tx,
             curve_temperatures: Arc::default(),
+            channel_temperatures: Arc::default(),
         }
     }
 
@@ -89,6 +96,7 @@ impl FanController {
             rgb_drift_enabled: self.rgb_drift_enabled,
             rgb_drift_interval: self.rgb_drift_interval,
             curve_temperatures: Arc::clone(&self.curve_temperatures),
+            channel_temperatures: Arc::clone(&self.channel_temperatures),
         };
         let thread = thread::spawn(move || fan_control_thread(inputs));
 
@@ -114,6 +122,7 @@ struct FanControlInputs {
     rgb_drift_enabled: bool,
     rgb_drift_interval: Duration,
     curve_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
+    channel_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
 }
 
 #[derive(Default)]
@@ -136,6 +145,7 @@ fn fan_control_thread(inputs: FanControlInputs) {
         rgb_drift_enabled,
         rgb_drift_interval,
         curve_temperatures,
+        channel_temperatures,
     } = inputs;
     let all_sensors = all_sensors.as_slice();
     let update_interval = Duration::from_millis(config.update_interval_ms.clamp(100, 10_000));
@@ -174,7 +184,12 @@ fn fan_control_thread(inputs: FanControlInputs) {
     let mut failures = super::failure_log::FailureLog::default();
     let sampled_sources = || {
         curve_sources(
-            config.speeds.iter().flat_map(|group| group.speeds.iter()),
+            config.speeds.iter().flat_map(|group| {
+                group
+                    .speeds
+                    .iter()
+                    .map(|speed| (speed, group.temp_source.as_ref()))
+            }),
             |name| curves.get(name),
         )
     };
@@ -297,6 +312,7 @@ fn fan_control_thread(inputs: FanControlInputs) {
             first_samples = FirstSamples::new(sampled_sources(), now);
             temperatures.clear();
             curve_temperatures.lock().clear();
+            channel_temperatures.lock().clear();
         }
         let samples_arrived = first_samples.waiting()
             && first_samples.refresh(now, |source| {
@@ -314,6 +330,7 @@ fn fan_control_thread(inputs: FanControlInputs) {
         let tick_start = Instant::now();
         last_update = tick_start;
         sensor_cache.evaluated_curves.clear();
+        let mut channels = HashMap::new();
 
         let mut wireless_pwm_changed = false;
 
@@ -372,17 +389,18 @@ fn fan_control_thread(inputs: FanControlInputs) {
                 }
             }
 
+            let own_sensor = group.temp_source.as_ref();
             if group.speeds.iter().any(|speed| match speed {
                 FanSpeed::Curve(name) => curves
                     .get(name)
-                    .is_some_and(|curve| first_samples.is_pending(&curve.effective_source())),
+                    .is_some_and(|curve| first_samples.is_pending(&curve.source_for(own_sensor))),
                 _ => false,
             }) {
                 continue;
             }
 
             let speeds = calculate_fan_speeds(
-                &group.speeds,
+                group,
                 &curves,
                 &mut sensor_cache,
                 &mut temperatures,
@@ -399,10 +417,11 @@ fn fan_control_thread(inputs: FanControlInputs) {
             let group_temp = group.speeds.iter().find_map(|s| match s {
                 FanSpeed::Curve(name) => curves
                     .get(name)
-                    .and_then(|c| temperatures.get(&c.effective_source()))
+                    .and_then(|c| temperatures.get(&c.source_for(own_sensor)))
                     .and_then(|state| state.current),
                 _ => None,
             });
+            channels.extend(group_channel(group, &curves, &temperatures));
 
             let pwm_changed = fan_states
                 .get(&group_idx)
@@ -483,6 +502,7 @@ fn fan_control_thread(inputs: FanControlInputs) {
         let published =
             current_curve_temperatures(&sensor_cache.evaluated_curves, &curves, &temperatures);
         *curve_temperatures.lock() = published;
+        *channel_temperatures.lock() = channels;
 
         // Re-apply RGB immediately if wireless fan PWM changed, to prevent
         // the ~1s rainbow flicker caused by RF fan packets interrupting the
@@ -597,8 +617,26 @@ struct FanHysteresis<'a> {
     now: Instant,
 }
 
+/// The reading of a group whose curves read the group's own sensor, keyed by its device.
+fn group_channel(
+    group: &FanGroup,
+    curves: &HashMap<String, FanCurve>,
+    temperatures: &HashMap<SensorSource, TemperatureState>,
+) -> Option<(String, CurveTemperature)> {
+    let own_sensor = group.temp_source.clone()?;
+    let follows_curve =
+        |speed: &FanSpeed| matches!(speed, FanSpeed::Curve(name) if curves.contains_key(name));
+    if !group.speeds.iter().any(follows_curve) {
+        return None;
+    }
+    Some((
+        group.device_id.clone()?,
+        channel_reading(own_sensor, temperatures)?,
+    ))
+}
+
 fn calculate_fan_speeds(
-    fan_speeds: &[FanSpeed; 4],
+    group: &FanGroup,
     curves: &HashMap<String, FanCurve>,
     sensor_cache: &mut FanSensors,
     temperatures: &mut HashMap<SensorSource, TemperatureState>,
@@ -608,7 +646,8 @@ fn calculate_fan_speeds(
 ) -> [u8; 4] {
     let mut pwm_values = [0u8; 4];
 
-    for (i, fan_speed) in fan_speeds.iter().enumerate() {
+    let own_sensor = group.temp_source.as_ref();
+    for (i, fan_speed) in group.speeds.iter().enumerate() {
         pwm_values[i] = match fan_speed {
             FanSpeed::Constant(value) => *value,
             _ if fan_speed.is_mb_sync() => {
@@ -625,8 +664,11 @@ fn calculate_fan_speeds(
                     continue;
                 };
 
-                mark_evaluated(&mut sensor_cache.evaluated_curves, curve_name);
-                let source = curve.effective_source();
+                // A reading taken from the group's own sensor is not the curve's reading.
+                if own_sensor.is_none() {
+                    mark_evaluated(&mut sensor_cache.evaluated_curves, curve_name);
+                }
+                let source = curve.source_for(own_sensor);
                 let state = temperatures.entry(source.clone()).or_default();
                 if state.checked_at != Some(hysteresis.now) {
                     let previous_fallback = state.fallback;
@@ -758,7 +800,7 @@ mod sync_tests {
             FanSpeed::Constant(128),
         ];
         let result = calculate_fan_speeds(
-            &speeds,
+            &slots(&speeds),
             &HashMap::new(),
             &mut FanSensors::default(),
             &mut HashMap::new(),
@@ -836,7 +878,7 @@ mod sync_tests {
         let mut sensor_cache = FanSensors::default();
         let mut temperatures = HashMap::new();
         calculate_fan_speeds(
-            &speeds,
+            &slots(&speeds),
             &curves,
             &mut sensor_cache,
             &mut temperatures,
@@ -890,7 +932,7 @@ mod sync_tests {
         ];
         let now = Instant::now();
         let result = calculate_fan_speeds(
-            &speeds,
+            &slots(&speeds),
             &curves,
             &mut FanSensors::default(),
             &mut temperatures,
@@ -911,7 +953,7 @@ mod sync_tests {
             .update(Some(40.0), recovered_at);
         let previous = FanState::new(result, Some(40.0));
         let recovered = calculate_fan_speeds(
-            &speeds,
+            &slots(&speeds),
             &curves,
             &mut FanSensors::default(),
             &mut temperatures,
@@ -925,6 +967,95 @@ mod sync_tests {
             &HashMap::new(),
         );
         assert_eq!(recovered, [64, 102, 0, 102]);
+    }
+
+    fn slots(speeds: &[FanSpeed; 4]) -> FanGroup {
+        FanGroup {
+            device_id: None,
+            temp_source: None,
+            speeds: speeds.clone(),
+        }
+    }
+
+    fn test_sensor(label: &str) -> SensorSource {
+        SensorSource::Hwmon {
+            name: "lianli-test-unavailable".into(),
+            label: label.into(),
+            device_path: String::new(),
+        }
+    }
+
+    fn group_on_quiet(own_sensor: Option<SensorSource>, first: FanSpeed) -> FanGroup {
+        FanGroup {
+            device_id: Some("rear".into()),
+            temp_source: own_sensor,
+            speeds: [
+                first,
+                FanSpeed::Constant(0),
+                FanSpeed::Constant(0),
+                FanSpeed::Constant(0),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_group_with_its_own_sensor_reads_it_and_publishes_it_under_its_device() {
+        let (curve_sensor, own) = (test_sensor("curve"), test_sensor("own"));
+        let curves = HashMap::from([(
+            "quiet".to_string(),
+            FanCurve {
+                name: "quiet".into(),
+                temp_source: Some(curve_sensor.clone()),
+                temp_command: String::new(),
+                curve: vec![(20.0, 20.0), (100.0, 100.0)],
+            },
+        )]);
+        let now = Instant::now();
+        let mut temperatures: HashMap<SensorSource, TemperatureState> = HashMap::new();
+        for (source, celsius) in [(&curve_sensor, 40.0), (&own, 80.0)] {
+            temperatures
+                .entry(source.clone())
+                .or_default()
+                .update_smoothed(Some(celsius), now, 1.0);
+        }
+        let mut sensor_cache = FanSensors::default();
+        let mut first_fan = |group: &FanGroup, sensor_cache: &mut FanSensors| {
+            calculate_fan_speeds(
+                group,
+                &curves,
+                sensor_cache,
+                &mut temperatures,
+                &[],
+                FanHysteresis {
+                    previous: None,
+                    temperature: 0.0,
+                    pwm: 0,
+                    now,
+                },
+                &HashMap::new(),
+            )[0]
+        };
+        let quiet = FanSpeed::Curve("quiet".into());
+        let with_own = group_on_quiet(Some(own.clone()), quiet.clone());
+
+        assert_eq!(first_fan(&with_own, &mut sensor_cache), 204);
+        assert!(sensor_cache.evaluated_curves.is_empty());
+        let on_curve_sensor = group_on_quiet(None, quiet);
+        assert_eq!(first_fan(&on_curve_sensor, &mut sensor_cache), 102);
+
+        assert_eq!(
+            group_channel(&with_own, &curves, &temperatures),
+            Some((
+                "rear".to_string(),
+                CurveTemperature {
+                    celsius: Some(80.0),
+                    full_speed_fallback: false,
+                    source: Some(own.clone()),
+                }
+            ))
+        );
+        let fixed = group_on_quiet(Some(own), FanSpeed::Constant(128));
+        assert_eq!(group_channel(&fixed, &curves, &temperatures), None);
     }
 
     #[test]

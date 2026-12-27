@@ -9,7 +9,12 @@ import { useDevicesStore } from "@/stores/devices";
 import { useTranslate } from "@/i18n";
 
 /** Edits a named fan curve where it is used, outside the Fans page. */
-const props = defineProps<{ name: string; disabled?: boolean }>();
+const props = defineProps<{
+  name: string;
+  disabled?: boolean;
+  // Set when the fans read their own sensor, whose reading is published under this key.
+  channel?: string;
+}>();
 
 const t = useTranslate();
 const router = useRouter();
@@ -24,7 +29,8 @@ const curve = computed(() => {
 });
 
 const liveCelsius = computed(() => {
-  const reading = daemon.connected ? devices.curveTemperature(props.name) : null;
+  const applied = () => (props.channel ? devices.channelTemperature(props.channel) : devices.curveTemperature(props.name));
+  const reading = daemon.connected ? applied() : null;
   return reading && !reading.full_speed_fallback ? reading.celsius : null;
 });
 

@@ -29,10 +29,15 @@ impl FanCurve {
             default_source()
         }
     }
+
+    /// The sensor a channel on this curve reads. A group's own sensor wins over the curve's.
+    pub fn source_for(&self, own: Option<&SensorSource>) -> SensorSource {
+        own.cloned().unwrap_or_else(|| self.effective_source())
+    }
 }
 
 #[cfg(unix)]
-fn default_source() -> SensorSource {
+pub(crate) fn default_source() -> SensorSource {
     SensorSource::Command {
         cmd: "cat /sys/class/thermal/thermal_zone0/temp | awk '{print $1/1000}'".into(),
     }
@@ -40,7 +45,7 @@ fn default_source() -> SensorSource {
 
 // Windows has no thermal zones, and the service does not run commands.
 #[cfg(windows)]
-fn default_source() -> SensorSource {
+pub(crate) fn default_source() -> SensorSource {
     crate::sensors::cpu_temperature_source()
 }
 
@@ -59,6 +64,9 @@ pub const MB_SYNC_KEY: &str = "__mb_sync__";
 
 /// Prefix for MB sync with a specific hwmon PWM source.
 pub const MB_SYNC_PREFIX: &str = "__mb_sync__:";
+
+/// Reserved curve name meaning "follow the curve stored with this pump".
+pub const PUMP_CURVE_KEY: &str = "__pump_curve__";
 
 /// Piecewise-linear interpolation across a fan/AIO curve.
 ///
@@ -129,6 +137,10 @@ impl FanSpeed {
     pub fn is_off(&self) -> bool {
         matches!(self, FanSpeed::Curve(name) if name == OFF_KEY)
     }
+
+    pub fn is_pump_curve(&self) -> bool {
+        matches!(self, FanSpeed::Curve(name) if name == PUMP_CURVE_KEY)
+    }
 }
 
 /// A fan speed group targeting a specific device.
@@ -138,6 +150,9 @@ pub struct FanGroup {
     /// When absent, groups are matched by index order to discovered devices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
+    /// Read by this group's curves in place of each curve's own sensor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temp_source: Option<SensorSource>,
     /// PWM per fan slot (up to 4). Hubs with fewer than 4 physically
     /// connected fans (e.g. a 3-fan Uni Hub) report shorter arrays from the
     /// frontend; unpopulated trailing slots are padded with `Constant(0)`.
@@ -249,6 +264,7 @@ where
                     let speeds = pad_speeds(speeds_vec).map_err(de::Error::custom)?;
                     result.push(FanGroup {
                         device_id: None,
+                        temp_source: None,
                         speeds,
                     });
                 } else {
@@ -268,6 +284,54 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gpu() -> SensorSource {
+        SensorSource::NvidiaGpu {
+            gpu_index: 0,
+            metric: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_group_sensor_replaces_the_curve_sensor_for_that_group_only() {
+        let curve: FanCurve = serde_json::from_str(
+            r#"{"name":"Quiet","temp_source":{"type":"cpu_usage"},"curve":[[30,20],[85,100]]}"#,
+        )
+        .unwrap();
+        let fans: FanConfig = serde_json::from_str(
+            r#"{"speeds":[
+                {"device_id":"rear","speeds":["Quiet"]},
+                {"device_id":"bottom","temp_source":{"type":"nvidia_gpu"},"speeds":["Quiet"]}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            curve.source_for(fans.speeds[0].temp_source.as_ref()),
+            SensorSource::CpuUsage
+        );
+        assert_eq!(curve.source_for(fans.speeds[1].temp_source.as_ref()), gpu());
+    }
+
+    #[test]
+    fn a_group_without_its_own_sensor_is_written_as_before() {
+        let group: FanGroup =
+            serde_json::from_str(r#"{"device_id":"rear","speeds":[30]}"#).unwrap();
+        assert_eq!(group.temp_source, None);
+        assert!(!serde_json::to_string(&group)
+            .unwrap()
+            .contains("temp_source"));
+        let legacy: FanConfig = serde_json::from_str(r#"{"speeds":[[30,40]]}"#).unwrap();
+        assert_eq!(legacy.speeds[0].temp_source, None);
+    }
+
+    #[test]
+    fn the_pump_curve_key_is_a_speed_of_its_own() {
+        let own: FanSpeed = serde_json::from_str("\"__pump_curve__\"").unwrap();
+        assert!(own.is_pump_curve());
+        assert!(!own.is_off() && !own.is_mb_sync());
+        assert!(!FanSpeed::Curve("Quiet".into()).is_pump_curve());
+        assert!(!FanSpeed::Constant(128).is_pump_curve());
+    }
 
     #[test]
     fn is_off_matches_reserved_key_only() {

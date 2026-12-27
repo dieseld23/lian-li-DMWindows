@@ -208,14 +208,10 @@ function aioUsers(name: string): string[] {
   return Object.entries(config.config.aio).flatMap(([deviceId, aio]) => {
     const device = devices.byId(deviceId);
     const fans = aio.fan_speeds.slice(0, device?.fan_count ?? aio.fan_speeds.length).filter((speed) => speed === name).length;
-    const pump = aio.pump_speed === name;
-    if (!fans && !pump) return [];
+    if (!fans) return [];
     if (!device) return [t("fans.page.curveUserOffline", { device: deviceId })];
     const label = names.label(deviceId, device.name);
-    return [
-      ...(pump ? [t("fans.page.curveUserPump", { label })] : []),
-      ...(fans ? [t(fans === 1 ? "fans.page.curveUserOneFan" : "fans.page.curveUserFans", { label, count: fans })] : []),
-    ];
+    return [t(fans === 1 ? "fans.page.curveUserOneFan" : "fans.page.curveUserFans", { label, count: fans })];
   });
 }
 

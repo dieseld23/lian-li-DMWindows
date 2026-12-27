@@ -1,5 +1,6 @@
-use crate::fan::FanSpeed;
+use crate::fan::{FanCurve, FanSpeed};
 use crate::media::SensorSourceConfig;
+use crate::sensors::SensorSource;
 use serde::{Deserialize, Serialize};
 
 // ─── Pump envelopes ───────────────────────────────────────────────────
@@ -215,12 +216,45 @@ fn rgba_white() -> [u8; 4] {
     [255, 255, 255, 255]
 }
 
+/// A pump's own curve. Its percent spans the pump's speed range, so it is
+/// kept apart from the fan curves, whose percent is a duty.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PumpCurve {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temp_source: Option<SensorSource>,
+    pub curve: Vec<(f32, f32)>,
+}
+
+impl PumpCurve {
+    pub fn effective_source(&self) -> SensorSource {
+        self.temp_source
+            .clone()
+            .unwrap_or_else(crate::fan::default_source)
+    }
+}
+
+impl From<&FanCurve> for PumpCurve {
+    fn from(curve: &FanCurve) -> Self {
+        let unset = curve.temp_source.is_none() && curve.temp_command.is_empty();
+        Self {
+            temp_source: (!unset).then(|| curve.effective_source()),
+            curve: curve.curve.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AioConfig {
     #[serde(default = "default_pump_speed", alias = "pump_target_rpm")]
     pub pump_speed: FanSpeed,
+    /// Followed while `pump_speed` is the pump curve key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pump_curve: Option<PumpCurve>,
     #[serde(default = "default_fan_speeds")]
     pub fan_speeds: [FanSpeed; 4],
+    /// Read by this AIO's fan curves in place of each curve's own sensor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fan_temp_source: Option<SensorSource>,
     #[serde(default)]
     pub theme_index: u8,
     #[serde(default = "default_brightness")]
@@ -253,7 +287,9 @@ impl Default for AioConfig {
     fn default() -> Self {
         Self {
             pump_speed: default_pump_speed(),
+            pump_curve: None,
             fan_speeds: default_fan_speeds(),
+            fan_temp_source: None,
             theme_index: 0,
             brightness: default_brightness(),
             rotation: 0,
@@ -286,6 +322,41 @@ impl AioConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_aio_settings_have_no_pump_curve_and_no_fan_sensor() {
+        let cfg: AioConfig = serde_json::from_str(r#"{"pump_speed":128}"#).unwrap();
+        assert_eq!(cfg.pump_curve, None);
+        assert_eq!(cfg.fan_temp_source, None);
+        let written = serde_json::to_string(&cfg).unwrap();
+        assert!(!written.contains("pump_curve") && !written.contains("fan_temp_source"));
+    }
+
+    #[test]
+    fn a_pump_curve_keeps_its_points_and_sensor_through_json() {
+        let cfg: AioConfig = serde_json::from_str(
+            r#"{"pump_speed":"__pump_curve__",
+                "pump_curve":{"temp_source":{"type":"cpu_usage"},"curve":[[30,0],[70,100]]},
+                "fan_temp_source":{"type":"nvidia_gpu"}}"#,
+        )
+        .unwrap();
+        let back: AioConfig = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        let curve = back.pump_curve.unwrap();
+        assert_eq!(curve.curve, vec![(30.0, 0.0), (70.0, 100.0)]);
+        assert_eq!(curve.effective_source(), SensorSource::CpuUsage);
+        assert!(matches!(
+            back.fan_temp_source,
+            Some(SensorSource::NvidiaGpu { .. })
+        ));
+    }
+
+    #[test]
+    fn a_pump_curve_without_a_sensor_reads_what_a_fan_curve_without_one_reads() {
+        let pump: PumpCurve = serde_json::from_str(r#"{"curve":[[30,0],[70,100]]}"#).unwrap();
+        let fan: crate::fan::FanCurve =
+            serde_json::from_str(r#"{"name":"Quiet","curve":[[30,0],[70,100]]}"#).unwrap();
+        assert_eq!(pump.effective_source(), fan.effective_source());
+    }
 
     #[test]
     fn defaults_round_trip_through_json() {

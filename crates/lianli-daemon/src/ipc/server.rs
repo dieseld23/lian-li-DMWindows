@@ -445,6 +445,7 @@ fn handle_request(
         IpcRequest::GetTelemetry => super::system::get_telemetry(state),
 
         IpcRequest::SetConfig { mut config } => {
+            config.adopt_pump_curves();
             if let Some(error) = super::fan::validate_quantities(&config, &state.lock().devices) {
                 return error;
             }
@@ -1104,6 +1105,35 @@ mod tests {
             }),
             IpcResponse::Ok { .. }
         ));
+    }
+
+    #[test]
+    fn a_saved_pump_that_names_a_fan_curve_is_given_its_own_curve() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("config.json");
+        let mut daemon = DaemonState::new(path.clone());
+        daemon.config = Some(AppConfig::default());
+        let state = Arc::new(Mutex::new(daemon));
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let from_an_older_app: AppConfig = serde_json::from_value(serde_json::json!({
+            "fan_curves": [{"name": "Quiet", "curve": [[30, 20], [85, 100]]}],
+            "aio": {"h2": {"pump_speed": "Quiet"}}
+        }))
+        .unwrap();
+        let response = handle_request(
+            IpcRequest::SetConfig {
+                config: Box::new(from_an_older_app),
+            },
+            &state,
+            tx.into(),
+        );
+        assert!(matches!(response, IpcResponse::Ok { .. }));
+        let saved: AppConfig = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(saved.aio["h2"].pump_speed.is_pump_curve());
+        assert_eq!(
+            saved.aio["h2"].pump_curve.as_ref().unwrap().curve,
+            vec![(30.0, 20.0), (85.0, 100.0)]
+        );
     }
 
     #[test]

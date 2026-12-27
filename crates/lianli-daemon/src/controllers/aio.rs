@@ -1,15 +1,16 @@
 use super::cooling::{
-    current_curve_temperatures, curve_sources, mark_evaluated, FirstSamples, TemperatureState,
+    channel_reading, current_curve_temperatures, curve_sources, mark_evaluated, FirstSamples,
+    TemperatureState,
 };
 use crate::service::suspend::ResumeWatch;
 use lianli_devices::traits::FanDevice;
 use lianli_devices::wireless::{
     pump_rpm_to_timer, DiscoveredDevice, WirelessController, WirelessFanType, AIO_PARAM_LEN,
 };
-use lianli_shared::aio::AioConfig;
+use lianli_shared::aio::{AioConfig, PumpCurve};
 use lianli_shared::config::AppConfig;
 use lianli_shared::fan::{interpolate_curve, FanCurve, FanSpeed};
-use lianli_shared::ipc::CurveTemperature;
+use lianli_shared::ipc::{pump_channel, CurveTemperature};
 use lianli_shared::media::SensorSourceConfig;
 use lianli_shared::sensors::{
     enumerate_sensors, read_sensor_reading, resolve_sensor, ResolvedSensor, SensorInfo,
@@ -56,30 +57,12 @@ pub struct AioController {
     stop_flag: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     curve_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
+    channel_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
 }
 
 struct State {
     config: AppConfig,
     needs_reinit: bool,
-}
-
-/// A resolved per-channel speed target.
-#[derive(Debug, Clone, Copy)]
-struct ResolvedSpeed {
-    /// Raw PWM duty (0-255), for protocols driven by duty.
-    duty: u8,
-    /// Curve output in percent (0-100), for protocols driven by an RPM
-    /// envelope (wired AIO pumps).
-    percent: f32,
-}
-
-impl ResolvedSpeed {
-    fn constant(duty: u8) -> Self {
-        Self {
-            duty,
-            percent: (duty as f32 / 255.0) * 100.0,
-        }
-    }
 }
 
 fn software_cooling_configured(config: &AppConfig, device_id: &str) -> bool {
@@ -123,11 +106,16 @@ impl AioController {
             stop_flag: Arc::new(AtomicBool::new(false)),
             thread: None,
             curve_temperatures: Arc::default(),
+            channel_temperatures: Arc::default(),
         }
     }
 
     pub fn curve_temperatures(&self) -> HashMap<String, CurveTemperature> {
         self.curve_temperatures.lock().clone()
+    }
+
+    pub fn channel_temperatures(&self) -> HashMap<String, CurveTemperature> {
+        self.channel_temperatures.lock().clone()
     }
 
     pub fn set_config(&self, config: AppConfig) {
@@ -145,9 +133,12 @@ impl AioController {
         let wired = Arc::clone(&self.wired);
         let state = Arc::clone(&self.state);
         let stop = Arc::clone(&self.stop_flag);
-        let curve_temperatures = Arc::clone(&self.curve_temperatures);
+        let published = Published {
+            curves: Arc::clone(&self.curve_temperatures),
+            channels: Arc::clone(&self.channel_temperatures),
+        };
         self.thread = Some(thread::spawn(move || {
-            run(wireless, wired, state, stop, curve_temperatures)
+            run(wireless, wired, state, stop, published)
         }));
     }
 
@@ -168,12 +159,17 @@ impl Drop for AioController {
     }
 }
 
+struct Published {
+    curves: Arc<Mutex<HashMap<String, CurveTemperature>>>,
+    channels: Arc<Mutex<HashMap<String, CurveTemperature>>>,
+}
+
 fn run(
     wireless: Arc<WirelessController>,
     wired: Arc<HashMap<String, Box<dyn FanDevice>>>,
     state: Arc<Mutex<State>>,
     stop_flag: Arc<AtomicBool>,
-    curve_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
+    published: Published,
 ) {
     let all_sensors = enumerate_sensors();
     let mut sensor_cache = SensorCache::default();
@@ -193,18 +189,22 @@ fn run(
         let mut first_samples = {
             let state = state.lock();
             let cfg = &state.config;
-            FirstSamples::new(
-                curve_sources(
-                    cfg.aio
+            let attached = || {
+                cfg.aio
+                    .iter()
+                    .filter(|(id, _)| present.contains(*id))
+                    .map(|(_, aio)| aio)
+            };
+            let mut sources = curve_sources(
+                attached().flat_map(|aio| {
+                    aio.fan_speeds
                         .iter()
-                        .filter(|(id, _)| present.contains(*id))
-                        .flat_map(|(_, aio)| {
-                            std::iter::once(&aio.pump_speed).chain(&aio.fan_speeds)
-                        }),
-                    |name| cfg.fan_curves.iter().find(|curve| curve.name == name),
-                ),
-                Instant::now(),
-            )
+                        .map(|speed| (speed, aio.fan_temp_source.as_ref()))
+                }),
+                |name| cfg.fan_curves.iter().find(|curve| curve.name == name),
+            );
+            sources.extend(attached().filter_map(pump_source));
+            FirstSamples::new(sources, Instant::now())
         };
         while first_samples.waiting() && !stop_flag.load(Ordering::Relaxed) {
             first_samples.refresh(Instant::now(), |source| {
@@ -220,7 +220,8 @@ fn run(
 
     while !stop_flag.load(Ordering::Relaxed) {
         if resume_watch.resumed() {
-            curve_temperatures.lock().clear();
+            published.curves.lock().clear();
+            published.channels.lock().clear();
             sensor_cache.temperatures.clear();
             wait_for_samples(&mut sensor_cache);
         }
@@ -266,12 +267,13 @@ fn run(
         sensor_cache
             .missing_curves
             .retain(|_, state| state.checked_at == Some(sensor_cache.tick));
-        let published = current_curve_temperatures(
+        let curve_readings = current_curve_temperatures(
             &sensor_cache.evaluated_curves,
             &curves,
             &sensor_cache.temperatures,
         );
-        *curve_temperatures.lock() = published;
+        *published.curves.lock() = curve_readings;
+        *published.channels.lock() = channel_temperatures(&cfg, &sensor_cache.temperatures);
         let live_macs: HashSet<[u8; 6]> = devices.iter().map(|d| d.mac).collect();
         wireless_state.switched.retain(|m, _| live_macs.contains(m));
         wireless_state
@@ -360,14 +362,7 @@ fn control_wireless(
             }
         }
 
-        let param = build_aio_param(
-            aio_cfg,
-            device,
-            curves,
-            sensor_cache,
-            all_sensors,
-            wireless_hold,
-        );
+        let param = build_aio_param(aio_cfg, device, sensor_cache, all_sensors, wireless_hold);
         sensor_cache.failures.record(
             &device_id,
             "set AIO parameters",
@@ -385,8 +380,9 @@ fn control_wireless(
             }
             // Unresolvable slots (off / missing curve / sensor failure) hold
             // their last commanded duty instead of dropping to 0.
-            if let Some(speed) = resolve_speed(slot, curves, sensor_cache, all_sensors) {
-                fan_pwm[i] = speed.duty;
+            let own = aio_cfg.fan_temp_source.as_ref();
+            if let Some(duty) = resolve_speed(slot, own, curves, sensor_cache, all_sensors) {
+                fan_pwm[i] = duty;
                 any_target = true;
             }
         }
@@ -474,8 +470,9 @@ fn apply_wired_fans(
             }
             continue;
         }
-        if let Some(speed) = resolve_speed(slot, curves, sensor_cache, all_sensors) {
-            duties[i] = Some(speed.duty);
+        let own = aio_cfg.fan_temp_source.as_ref();
+        if let Some(duty) = resolve_speed(slot, own, curves, sensor_cache, all_sensors) {
+            duties[i] = Some(duty);
         }
     }
     if duties.iter().all(Option::is_none) {
@@ -505,7 +502,7 @@ fn apply_wired_pump(
         let percent = match pump {
             FanSpeed::Curve(name) => curves
                 .get(name)
-                .map(|c| read_curve_percent(c, sensor_cache, all_sensors)),
+                .map(|c| read_curve_percent(c, None, sensor_cache, all_sensors)),
             _ => None,
         };
         // Unresolvable MB-sync source: fall back to the device floor, which
@@ -524,17 +521,16 @@ fn apply_wired_pump(
                 .failures
                 .record(base_id, "set pump speed", dev.set_pump_speed(*b));
         }
-        FanSpeed::Curve(_) => {
-            if let Some(speed) = resolve_speed(pump, curves, sensor_cache, all_sensors) {
-                // Vendor-faithful chain: curve % → RPM in variant envelope →
-                // RPM→PWM table → write. Implemented driver-side where the
-                // envelope lives.
-                sensor_cache.failures.record(
-                    base_id,
-                    "set pump speed",
-                    dev.set_pump_curve_percent(0, speed.percent),
-                );
-            }
+        FanSpeed::Curve(name) => {
+            let percent = pump_curve_percent(aio_cfg, name, sensor_cache, all_sensors);
+            // Vendor-faithful chain: curve % → RPM in variant envelope →
+            // RPM→PWM table → write. Implemented driver-side where the
+            // envelope lives.
+            sensor_cache.failures.record(
+                base_id,
+                "set pump speed",
+                dev.set_pump_curve_percent(0, percent),
+            );
         }
     }
 }
@@ -545,39 +541,103 @@ fn apply_wired_pump(
 /// and MB-sync entries (handled separately for supported channels).
 fn resolve_speed(
     speed: &FanSpeed,
+    own_sensor: Option<&SensorSource>,
     curves: &HashMap<String, FanCurve>,
     sensor_cache: &mut SensorCache,
     all_sensors: &[SensorInfo],
-) -> Option<ResolvedSpeed> {
+) -> Option<u8> {
     if speed.is_off() || speed.is_mb_sync() {
         return None;
     }
     match speed {
-        FanSpeed::Constant(b) => Some(ResolvedSpeed::constant(*b)),
+        FanSpeed::Constant(b) => Some(*b),
         FanSpeed::Curve(name) => {
             let percent = match curves.get(name) {
-                Some(curve) => read_curve_percent(curve, sensor_cache, all_sensors),
+                Some(curve) => read_curve_percent(curve, own_sensor, sensor_cache, all_sensors),
                 None => super::cooling::missing_curve(
                     &mut sensor_cache.missing_curves,
                     name,
                     sensor_cache.tick,
                 ),
             };
-            Some(ResolvedSpeed {
-                duty: (percent * 2.55) as u8,
-                percent,
-            })
+            Some((percent * 2.55) as u8)
         }
     }
 }
 
 fn read_curve_percent(
     curve: &FanCurve,
+    own_sensor: Option<&SensorSource>,
     sensor_cache: &mut SensorCache,
     all_sensors: &[SensorInfo],
 ) -> f32 {
-    mark_evaluated(&mut sensor_cache.evaluated_curves, &curve.name);
-    let source = curve.effective_source();
+    // A reading taken from a group's own sensor is not the curve's reading.
+    if own_sensor.is_none() {
+        mark_evaluated(&mut sensor_cache.evaluated_curves, &curve.name);
+    }
+    percent_at(
+        curve.source_for(own_sensor),
+        &curve.curve,
+        sensor_cache,
+        all_sensors,
+    )
+}
+
+fn pump_source(aio: &AioConfig) -> Option<SensorSource> {
+    let curve = aio.pump_curve.as_ref()?;
+    aio.pump_speed
+        .is_pump_curve()
+        .then(|| curve.effective_source())
+}
+
+/// A pump set to a curve it does not have runs at full speed.
+fn pump_curve_percent(
+    aio: &AioConfig,
+    name: &str,
+    sensor_cache: &mut SensorCache,
+    all_sensors: &[SensorInfo],
+) -> f32 {
+    match (pump_source(aio), &aio.pump_curve) {
+        (Some(source), Some(PumpCurve { curve, .. })) => {
+            percent_at(source, curve, sensor_cache, all_sensors)
+        }
+        _ => {
+            super::cooling::missing_curve(&mut sensor_cache.missing_curves, name, sensor_cache.tick)
+        }
+    }
+}
+
+/// Readings of the channels that do not read a fan curve's own sensor: each
+/// pump on its own curve, and each AIO whose fans have a sensor of their own.
+fn channel_temperatures(
+    cfg: &AppConfig,
+    temperatures: &HashMap<SensorSource, TemperatureState>,
+) -> HashMap<String, CurveTemperature> {
+    let follows_curve = |speed: &FanSpeed| {
+        matches!(speed, FanSpeed::Curve(_)) && !speed.is_off() && !speed.is_mb_sync()
+    };
+    let mut readings = HashMap::new();
+    for (id, aio) in &cfg.aio {
+        if let Some(reading) = pump_source(aio).and_then(|s| channel_reading(s, temperatures)) {
+            readings.insert(pump_channel(id), reading);
+        }
+        let fans = aio
+            .fan_temp_source
+            .clone()
+            .filter(|_| aio.fan_speeds.iter().any(follows_curve));
+        if let Some(reading) = fans.and_then(|s| channel_reading(s, temperatures)) {
+            readings.insert(id.clone(), reading);
+        }
+    }
+    readings
+}
+
+fn percent_at(
+    source: SensorSource,
+    points: &[(f32, f32)],
+    sensor_cache: &mut SensorCache,
+    all_sensors: &[SensorInfo],
+) -> f32 {
     if sensor_cache
         .temperatures
         .get(&source)
@@ -602,14 +662,13 @@ fn read_curve_percent(
     }
     let state = &sensor_cache.temperatures[&source];
     state.current.map_or(100.0, |temp| {
-        interpolate_curve(&curve.curve, temp).clamp(0.0, 100.0)
+        interpolate_curve(points, temp).clamp(0.0, 100.0)
     })
 }
 
 fn build_aio_param(
     cfg: &AioConfig,
     device: &DiscoveredDevice,
-    curves: &HashMap<String, FanCurve>,
     sensor_cache: &mut SensorCache,
     all_sensors: &[SensorInfo],
     wireless_hold: &mut HashMap<[u8; 6], [u8; 4]>,
@@ -640,13 +699,7 @@ fn build_aio_param(
 
     // Device-managed pump targets retain their previous timer translation.
     let hold_duty = wireless_hold.get(&device.mac).map(|h| h[3]).unwrap_or(128);
-    let rpm = match resolve_pump_rpm(
-        &cfg.pump_speed,
-        device.fan_type,
-        curves,
-        sensor_cache,
-        all_sensors,
-    ) {
+    let rpm = match resolve_pump_rpm(cfg, device.fan_type, sensor_cache, all_sensors) {
         Some(rpm) => rpm,
         None => {
             let pct = (hold_duty as f32 / 255.0) * 100.0;
@@ -722,26 +775,19 @@ fn rpm_from_percent(percent: f32, variant: WirelessFanType) -> Option<u32> {
 }
 
 fn resolve_pump_rpm(
-    speed: &FanSpeed,
+    aio: &AioConfig,
     variant: WirelessFanType,
-    curves: &HashMap<String, FanCurve>,
     sensor_cache: &mut SensorCache,
     all_sensors: &[SensorInfo],
 ) -> Option<u32> {
+    let speed = &aio.pump_speed;
     if speed.is_off() || speed.is_mb_sync() {
         return None;
     }
     let (min_rpm, max_rpm) = variant.pump_rpm_range()?;
     let pct = match speed {
         FanSpeed::Constant(b) => (*b as f32 / 255.0) * 100.0,
-        FanSpeed::Curve(name) => match curves.get(name) {
-            Some(curve) => read_curve_percent(curve, sensor_cache, all_sensors),
-            None => super::cooling::missing_curve(
-                &mut sensor_cache.missing_curves,
-                name,
-                sensor_cache.tick,
-            ),
-        },
+        FanSpeed::Curve(name) => pump_curve_percent(aio, name, sensor_cache, all_sensors),
     };
     let span = (max_rpm - min_rpm) as f32;
     Some((min_rpm as f32 + (pct / 100.0) * span).round() as u32)
@@ -780,6 +826,7 @@ mod tests {
     }
     use super::*;
     use lianli_devices::wireless::WirelessFanType;
+    use lianli_shared::fan::PUMP_CURVE_KEY;
 
     struct SelectedFan {
         count: u8,
@@ -854,18 +901,16 @@ mod tests {
         assert_eq!(*device.writes.lock(), vec![(1, 255)]);
         assert_eq!(
             resolve_pump_rpm(
-                &FanSpeed::Curve("missing".into()),
+                &pump(FanSpeed::Curve("missing".into())),
                 WirelessFanType::WaterBlock2,
-                &HashMap::new(),
                 &mut cache,
                 &sensors
             ),
             Some(3200)
         );
         assert!(resolve_pump_rpm(
-            &FanSpeed::Curve("__mb_sync__".into()),
+            &pump(FanSpeed::Curve("__mb_sync__".into())),
             WirelessFanType::WaterBlock2,
-            &HashMap::new(),
             &mut cache,
             &sensors
         )
@@ -900,12 +945,179 @@ mod tests {
         (SensorCache::default(), Vec::new())
     }
 
+    fn pump(speed: FanSpeed) -> AioConfig {
+        AioConfig {
+            pump_speed: speed,
+            ..Default::default()
+        }
+    }
+
+    fn sensor(label: &str) -> SensorSource {
+        SensorSource::Hwmon {
+            name: "lianli-test-unavailable".into(),
+            label: label.into(),
+            device_path: String::new(),
+        }
+    }
+
+    fn seed(cache: &mut SensorCache, source: &SensorSource, celsius: f32) {
+        let now = cache.tick;
+        cache
+            .temperatures
+            .entry(source.clone())
+            .or_default()
+            .update_smoothed(Some(celsius), now, 1.0);
+    }
+
+    fn pump_on_own_curve(source: &SensorSource) -> AioConfig {
+        AioConfig {
+            pump_curve: Some(PumpCurve {
+                temp_source: Some(source.clone()),
+                curve: vec![(20.0, 20.0), (100.0, 100.0)],
+            }),
+            ..pump(FanSpeed::Curve(PUMP_CURVE_KEY.into()))
+        }
+    }
+
+    fn fan_curve(source: &SensorSource) -> HashMap<String, FanCurve> {
+        let curve = FanCurve {
+            name: "test".into(),
+            temp_source: Some(source.clone()),
+            temp_command: String::new(),
+            curve: vec![(20.0, 20.0), (100.0, 100.0)],
+        };
+        HashMap::from([("test".into(), curve)])
+    }
+
+    #[derive(Default)]
+    struct RecordingPump {
+        percents: Mutex<Vec<f32>>,
+    }
+
+    impl FanDevice for RecordingPump {
+        fn set_fan_speed(&self, _: u8, _: u8) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn set_fan_speeds(&self, _: &[u8]) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn read_fan_rpm(&self) -> anyhow::Result<Vec<u16>> {
+            Ok(Vec::new())
+        }
+        fn fan_slot_count(&self) -> u8 {
+            0
+        }
+        fn set_pump_curve_percent(&self, _: u8, percent: f32) -> anyhow::Result<()> {
+            self.percents.lock().push(percent);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_wireless_pump_follows_the_curve_stored_with_it() {
+        let source = sensor("pump");
+        let mut cache = SensorCache::default();
+        seed(&mut cache, &source, 40.0);
+        assert_eq!(
+            resolve_pump_rpm(
+                &pump_on_own_curve(&source),
+                WirelessFanType::WaterBlock,
+                &mut cache,
+                &[]
+            ),
+            Some(1960)
+        );
+    }
+
+    #[test]
+    fn a_wired_pump_is_sent_the_percent_from_its_own_curve() {
+        let source = sensor("pump");
+        let mut cache = SensorCache::default();
+        seed(&mut cache, &source, 40.0);
+        let device = RecordingPump::default();
+        apply_wired_pump(
+            "test",
+            &device,
+            &pump_on_own_curve(&source),
+            &HashMap::new(),
+            &mut cache,
+            &[],
+        );
+        assert_eq!(*device.percents.lock(), vec![40.0]);
+    }
+
+    #[test]
+    fn a_pump_without_a_curve_of_its_own_runs_at_full_speed() {
+        let source = sensor("fans");
+        let mut cache = SensorCache::default();
+        seed(&mut cache, &source, 40.0);
+        let named_like_a_fan_curve = pump(FanSpeed::Curve("test".into()));
+        let key_without_curve = pump(FanSpeed::Curve(PUMP_CURVE_KEY.into()));
+        for aio in [named_like_a_fan_curve, key_without_curve] {
+            assert_eq!(
+                resolve_pump_rpm(&aio, WirelessFanType::WaterBlock, &mut cache, &[]),
+                Some(2500)
+            );
+            let device = RecordingPump::default();
+            apply_wired_pump("test", &device, &aio, &fan_curve(&source), &mut cache, &[]);
+            assert_eq!(*device.percents.lock(), vec![100.0]);
+        }
+    }
+
+    #[test]
+    fn aio_fans_with_their_own_sensor_read_it_in_place_of_the_curve_sensor() {
+        let (curve_sensor, own) = (sensor("curve"), sensor("own"));
+        let curves = fan_curve(&curve_sensor);
+        let speed = FanSpeed::Curve("test".into());
+        let mut cache = SensorCache::default();
+        seed(&mut cache, &curve_sensor, 40.0);
+        seed(&mut cache, &own, 80.0);
+        let duty =
+            |own, cache: &mut SensorCache| resolve_speed(&speed, own, &curves, cache, &[]).unwrap();
+        assert_eq!(duty(None, &mut cache), 102);
+        assert_eq!(duty(Some(&own), &mut cache), 204);
+    }
+
+    #[test]
+    fn the_pump_and_fans_with_their_own_sensor_publish_their_readings() {
+        let (pump_sensor, own) = (sensor("pump"), sensor("own"));
+        let mut cache = SensorCache::default();
+        seed(&mut cache, &pump_sensor, 40.0);
+        seed(&mut cache, &own, 80.0);
+        let mut config = AppConfig::default();
+        let mut aio = pump_on_own_curve(&pump_sensor);
+        aio.fan_temp_source = Some(own.clone());
+        aio.fan_speeds[0] = FanSpeed::Curve("test".into());
+        config.aio.insert("h2".into(), aio);
+        config.aio.insert("fixed".into(), {
+            let mut aio = pump(FanSpeed::Constant(128));
+            aio.fan_temp_source = Some(own.clone());
+            aio
+        });
+
+        let published = channel_temperatures(&config, &cache.temperatures);
+
+        let reading = |celsius, source: &SensorSource| CurveTemperature {
+            celsius: Some(celsius),
+            full_speed_fallback: false,
+            source: Some(source.clone()),
+        };
+        assert_eq!(
+            published,
+            HashMap::from([
+                ("pump:h2".to_string(), reading(40.0, &pump_sensor)),
+                ("h2".to_string(), reading(80.0, &own)),
+            ])
+        );
+    }
+
     #[test]
     fn resolve_speed_off_returns_none() {
         let (mut cache, sensors) = fresh_cache();
         let curves = HashMap::new();
         assert!(resolve_speed(
             &FanSpeed::Curve("off".into()),
+            None,
             &curves,
             &mut cache,
             &sensors
@@ -913,6 +1125,7 @@ mod tests {
         .is_none());
         assert!(resolve_speed(
             &FanSpeed::Curve("__mb_sync__".into()),
+            None,
             &curves,
             &mut cache,
             &sensors
@@ -924,10 +1137,14 @@ mod tests {
     fn resolve_speed_constant() {
         let (mut cache, sensors) = fresh_cache();
         let curves = HashMap::new();
-        let s = resolve_speed(&FanSpeed::Constant(128), &curves, &mut cache, &sensors).unwrap();
-        assert_eq!(s.duty, 128);
-        // 128/255 ≈ 50.2%
-        assert!((s.percent - 50.2).abs() < 0.05, "got {}", s.percent);
+        let duty = resolve_speed(
+            &FanSpeed::Constant(128),
+            None,
+            &curves,
+            &mut cache,
+            &sensors,
+        );
+        assert_eq!(duty, Some(128));
     }
 
     #[test]
@@ -937,13 +1154,8 @@ mod tests {
             label: "temperature".into(),
             device_path: String::new(),
         };
-        let curve = FanCurve {
-            name: "test".into(),
-            temp_source: Some(source.clone()),
-            temp_command: String::new(),
-            curve: vec![(20.0, 20.0), (100.0, 100.0)],
-        };
-        let curves = HashMap::from([("test".into(), curve)]);
+        let curves = fan_curve(&source);
+        let pump = pump_on_own_curve(&source);
         let speed = FanSpeed::Curve("test".into());
         let mut cache = SensorCache::default();
         let now = cache.tick;
@@ -953,23 +1165,17 @@ mod tests {
             .or_default()
             .update_smoothed(Some(40.0), now, 1.0);
         assert_eq!(
-            resolve_speed(&speed, &curves, &mut cache, &[])
-                .unwrap()
-                .duty,
+            resolve_speed(&speed, None, &curves, &mut cache, &[]).unwrap(),
             102
         );
         cache.tick = now + Duration::from_millis(4999);
         assert_eq!(
-            resolve_speed(&speed, &curves, &mut cache, &[])
-                .unwrap()
-                .duty,
+            resolve_speed(&speed, None, &curves, &mut cache, &[]).unwrap(),
             102
         );
         cache.tick = now + Duration::from_secs(5);
         assert_eq!(
-            resolve_speed(&speed, &curves, &mut cache, &[])
-                .unwrap()
-                .duty,
+            resolve_speed(&speed, None, &curves, &mut cache, &[]).unwrap(),
             255
         );
         for (variant, maximum) in [
@@ -977,7 +1183,7 @@ mod tests {
             (WirelessFanType::WaterBlock2, 3200),
         ] {
             assert_eq!(
-                resolve_pump_rpm(&speed, variant, &curves, &mut cache, &[]),
+                resolve_pump_rpm(&pump, variant, &mut cache, &[]),
                 Some(maximum)
             );
         }
@@ -988,19 +1194,11 @@ mod tests {
             .unwrap()
             .update_smoothed(Some(80.0), cache.tick, 1.0);
         assert_eq!(
-            resolve_speed(&speed, &curves, &mut cache, &[])
-                .unwrap()
-                .duty,
+            resolve_speed(&speed, None, &curves, &mut cache, &[]).unwrap(),
             204
         );
         assert_eq!(
-            resolve_pump_rpm(
-                &speed,
-                WirelessFanType::WaterBlock,
-                &curves,
-                &mut cache,
-                &[]
-            ),
+            resolve_pump_rpm(&pump, WirelessFanType::WaterBlock, &mut cache, &[]),
             Some(2320)
         );
     }
@@ -1012,12 +1210,12 @@ mod tests {
         assert_eq!(
             resolve_speed(
                 &FanSpeed::Curve("nope".into()),
+                None,
                 &curves,
                 &mut cache,
                 &sensors
             )
-            .unwrap()
-            .duty,
+            .unwrap(),
             255
         );
     }
@@ -1036,38 +1234,39 @@ mod tests {
         )]
         .into_iter()
         .collect();
-        let speed =
-            resolve_speed(&FanSpeed::Curve("c".into()), &curves, &mut cache, &sensors).unwrap();
-        assert_eq!(speed.duty, 255);
-        assert_eq!(speed.percent, 100.0);
+        let speed = resolve_speed(
+            &FanSpeed::Curve("c".into()),
+            None,
+            &curves,
+            &mut cache,
+            &sensors,
+        )
+        .unwrap();
+        assert_eq!(speed, 255);
     }
 
     #[test]
     fn resolve_pump_rpm_constant_maps_linearly() {
         let (mut cache, sensors) = fresh_cache();
-        let curves = HashMap::new();
         let rpm = resolve_pump_rpm(
-            &FanSpeed::Constant(0),
+            &pump(FanSpeed::Constant(0)),
             WirelessFanType::WaterBlock,
-            &curves,
             &mut cache,
             &sensors,
         )
         .unwrap();
         assert_eq!(rpm, 1600);
         let rpm = resolve_pump_rpm(
-            &FanSpeed::Constant(255),
+            &pump(FanSpeed::Constant(255)),
             WirelessFanType::WaterBlock,
-            &curves,
             &mut cache,
             &sensors,
         )
         .unwrap();
         assert_eq!(rpm, 2500);
         let rpm = resolve_pump_rpm(
-            &FanSpeed::Constant(128),
+            &pump(FanSpeed::Constant(128)),
             WirelessFanType::WaterBlock,
-            &curves,
             &mut cache,
             &sensors,
         )
@@ -1078,11 +1277,9 @@ mod tests {
     #[test]
     fn resolve_pump_rpm_square_uses_wider_range() {
         let (mut cache, sensors) = fresh_cache();
-        let curves = HashMap::new();
         let rpm = resolve_pump_rpm(
-            &FanSpeed::Constant(255),
+            &pump(FanSpeed::Constant(255)),
             WirelessFanType::WaterBlock2,
-            &curves,
             &mut cache,
             &sensors,
         )
@@ -1093,11 +1290,9 @@ mod tests {
     #[test]
     fn resolve_pump_rpm_non_aio_returns_none() {
         let (mut cache, sensors) = fresh_cache();
-        let curves = HashMap::new();
         assert!(resolve_pump_rpm(
-            &FanSpeed::Constant(128),
+            &pump(FanSpeed::Constant(128)),
             WirelessFanType::Slv3Led,
-            &curves,
             &mut cache,
             &sensors,
         )
@@ -1107,11 +1302,9 @@ mod tests {
     #[test]
     fn resolve_pump_rpm_off_returns_none() {
         let (mut cache, sensors) = fresh_cache();
-        let curves = HashMap::new();
         assert!(resolve_pump_rpm(
-            &FanSpeed::Curve("off".into()),
+            &pump(FanSpeed::Curve("off".into())),
             WirelessFanType::WaterBlock,
-            &curves,
             &mut cache,
             &sensors,
         )

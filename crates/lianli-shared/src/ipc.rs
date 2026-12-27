@@ -770,6 +770,10 @@ pub struct TelemetrySnapshot {
     /// The reading the cooling controllers last used for each curve that drives a fan or pump, keyed by curve name.
     #[serde(default)]
     pub curve_temperatures: HashMap<String, CurveTemperature>,
+    /// The reading last used by each channel that does not read a fan curve's own sensor: a fan group or an AIO's fans
+    /// with a sensor of their own, keyed by device_id, and a pump on its own curve, keyed by `pump_channel`.
+    #[serde(default)]
+    pub channel_temperatures: HashMap<String, CurveTemperature>,
     /// Whether the daemon is actively streaming frames to LCD devices.
     pub streaming_active: bool,
     /// OpenRGB SDK server status.
@@ -784,6 +788,11 @@ pub struct TelemetrySnapshot {
     /// Changes on every config write over IPC, so a client can tell its copy is stale. Zero from daemons that predate it.
     #[serde(default)]
     pub config_revision: u64,
+}
+
+/// Key of a pump's reading in `TelemetrySnapshot::channel_temperatures`.
+pub fn pump_channel(device_id: &str) -> String {
+    format!("pump:{device_id}")
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

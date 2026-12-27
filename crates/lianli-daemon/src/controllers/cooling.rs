@@ -19,17 +19,31 @@ pub(super) fn usable_reading(reading: &SensorReading, now: Instant) -> bool {
         && now.saturating_duration_since(reading.observed_at) < TEMPERATURE_GRACE
 }
 
+/// Each speed comes with its group's own sensor, which a curve reads in place of its own.
 pub(super) fn curve_sources<'a>(
-    speeds: impl IntoIterator<Item = &'a FanSpeed>,
+    speeds: impl IntoIterator<Item = (&'a FanSpeed, Option<&'a SensorSource>)>,
     curves: impl Fn(&str) -> Option<&'a FanCurve>,
 ) -> HashSet<SensorSource> {
     speeds
         .into_iter()
-        .filter_map(|speed| match speed {
-            FanSpeed::Curve(name) => curves(name).map(FanCurve::effective_source),
+        .filter_map(|(speed, own_sensor)| match speed {
+            FanSpeed::Curve(name) => curves(name).map(|curve| curve.source_for(own_sensor)),
             _ => None,
         })
         .collect()
+}
+
+/// The reading a channel last used, for a channel that was evaluated this tick.
+pub(super) fn channel_reading(
+    source: SensorSource,
+    temperatures: &HashMap<SensorSource, TemperatureState>,
+) -> Option<CurveTemperature> {
+    let state = temperatures.get(&source)?;
+    Some(CurveTemperature {
+        celsius: state.current,
+        full_speed_fallback: state.fallback,
+        source: Some(source),
+    })
 }
 
 /// Covers only curves evaluated this tick, so an unused curve differs from a lost one.
@@ -292,8 +306,14 @@ mod tests {
             FanSpeed::Constant(128),
             FanSpeed::Curve("gpu".into()),
         ];
-        let sources = curve_sources(&speeds, |name| (name == "gpu").then_some(&curve));
-        assert_eq!(sources, HashSet::from([command("gpu-temp")]));
+        let sources = |own_sensor| {
+            curve_sources(speeds.iter().map(|speed| (speed, own_sensor)), |name| {
+                (name == "gpu").then_some(&curve)
+            })
+        };
+        assert_eq!(sources(None), HashSet::from([command("gpu-temp")]));
+        let own = command("case-temp");
+        assert_eq!(sources(Some(&own)), HashSet::from([own.clone()]));
     }
 
     #[test]

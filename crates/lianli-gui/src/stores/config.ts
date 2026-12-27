@@ -250,12 +250,12 @@ export const useConfigStore = defineStore("config", () => {
     return sameName[sameName.length - 1] === curve;
   }
 
-  // Every fan and AIO slot naming the curve, active or not. A shared name falls back to the other copy.
+  // Every fan slot naming the curve, active or not. A shared name falls back to the other copy.
   function fanCurveReferenced(curve: FanCurve): boolean {
     if (isSpeedModeKey(curve.name) || fanCurveNameShared(curve)) return false;
     const named = (speed: FanSpeed) => speed === curve.name;
     return (config.fans?.speeds ?? []).some((group) => group.speeds.some(named))
-      || Object.values(config.aio).some((aio) => named(aio.pump_speed) || aio.fan_speeds.some(named));
+      || Object.values(config.aio).some((aio) => aio.fan_speeds.some(named));
   }
 
   function renameFanCurve(curve: FanCurve, name: string) {
@@ -267,7 +267,6 @@ export const useConfigStore = defineStore("config", () => {
         if (group.speeds.includes(previous)) group.speeds = group.speeds.map(follow);
       }
       for (const aio of Object.values(config.aio)) {
-        if (aio.pump_speed === previous) aio.pump_speed = name;
         if (aio.fan_speeds.includes(previous)) aio.fan_speeds = aio.fan_speeds.map(follow);
       }
     }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from "vue";
-import type { DeviceInfo, AioConfig, FanSpeed } from "@/types";
+import type { DeviceInfo, AioConfig, FanSpeed, SensorSource } from "@/types";
+import { PUMP_CURVE_KEY } from "@/types";
 import { useConfigStore } from "@/stores/config";
 import { useDevicesStore } from "@/stores/devices";
 import { useDeviceNamesStore } from "@/stores/deviceNames";
@@ -9,7 +10,10 @@ import LabeledSlider from "@/components/common/LabeledSlider.vue";
 import NumberField from "@/components/common/NumberField.vue";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
 import SensorSelect from "@/components/common/SensorSelect.vue";
+import ChannelSensor from "@/components/fans/ChannelSensor.vue";
 import InlineCurveEditor from "@/components/fans/InlineCurveEditor.vue";
+import PumpCurveEditor from "@/components/aio/PumpCurveEditor.vue";
+import { CURVE_TEMPLATES } from "@/components/fans/curveTemplates";
 import { ChevronDown, Droplet, Fan, Thermometer } from "lucide-vue-next";
 import { useThemeStore } from "@/stores/theme";
 import { enumerateSensorsAsOptions, optionForConfig, decodeOption } from "@/stores/sensorOptions";
@@ -38,8 +42,6 @@ const fanRpms = computed(() => {
 });
 const coolant = computed(() => devices.coolantTemp(props.device.device_id));
 
-const pumpMode = computed(() => speedMode(aio.value.pump_speed));
-
 function speedMode(s: FanSpeed): string {
   if (typeof s === "number") return "constant";
   if (s === "__mb_sync__" || s.startsWith("__mb_sync__:")) return "__mb_sync__";
@@ -47,10 +49,6 @@ function speedMode(s: FanSpeed): string {
   return `curve:${s}`;
 }
 
-function onPumpMode(value: string) {
-  aio.value.pump_speed = decodeMode(value, aio.value.pump_speed);
-  config.markDirty();
-}
 function onFanMode(slot: number, value: string) {
   const next = [...aio.value.fan_speeds] as FanSpeed[];
   next[slot] = decodeMode(value, next[slot]);
@@ -93,8 +91,7 @@ function kindOf(mode: string): ModeKind {
   return "curve";
 }
 
-function kindOptions(mbSync: boolean) {
-  const hasCurves = config.config.fan_curves.length > 0;
+function kindOptions(mbSync: boolean, hasCurves: boolean) {
   return [
     {
       value: "curve" as const,
@@ -108,8 +105,27 @@ function kindOptions(mbSync: boolean) {
   ];
 }
 
-const pumpKindOptions = computed(() => kindOptions(Boolean(props.device.pump_mb_sync_support)));
-const fanKindOptions = computed(() => kindOptions(props.device.mb_sync_support));
+// The pump keeps a curve of its own, so its Curve mode does not depend on the fan curves.
+const pumpKindOptions = computed(() => kindOptions(Boolean(props.device.pump_mb_sync_support), true));
+const fanKindOptions = computed(() => kindOptions(props.device.mb_sync_support, config.config.fan_curves.length > 0));
+
+const pumpKind = computed<ModeKind>(() => {
+  const speed = aio.value.pump_speed;
+  if (typeof speed === "number") return "fixed";
+  return kindOf(speedMode(speed));
+});
+
+// A pump can still name a curve that is gone. The daemon runs it at full speed until it has one.
+const pumpHasCurve = computed(() => aio.value.pump_speed === PUMP_CURVE_KEY && Boolean(aio.value.pump_curve));
+
+function usePumpCurve() {
+  if (!aio.value.pump_curve) {
+    const standard = CURVE_TEMPLATES.find((template) => template.id === "standard") ?? CURVE_TEMPLATES[0];
+    aio.value.pump_curve = { curve: standard.points.map(([temp, speed]): [number, number] => [temp, speed]) };
+  }
+  aio.value.pump_speed = PUMP_CURVE_KEY;
+  config.markDirty();
+}
 
 function kindValue(kind: ModeKind, currentMode: string): string {
   if (kind === "curve") {
@@ -121,7 +137,13 @@ function kindValue(kind: ModeKind, currentMode: string): string {
 }
 
 function onPumpKind(kind: ModeKind) {
-  if (kindOf(pumpMode.value) !== kind) onPumpMode(kindValue(kind, pumpMode.value));
+  if (pumpKind.value === kind) return;
+  if (kind === "curve") {
+    usePumpCurve();
+    return;
+  }
+  aio.value.pump_speed = decodeMode(kindValue(kind, ""), aio.value.pump_speed);
+  config.markDirty();
 }
 
 function onFanKind(slot: number, kind: ModeKind) {
@@ -136,9 +158,18 @@ function curveNameOf(mode: string): string | null {
   return curveNames.value.includes(name) ? name : null;
 }
 
-// The pump's graph starts open. Fan slots often share one curve, so theirs start closed.
-const curveOpen = reactive<Record<string, boolean>>({ pump: true });
+// Fan slots often share one curve, so their graphs start closed.
+const curveOpen = reactive<Record<string, boolean>>({});
 const fanSlots = computed(() => (fanCount.value > 0 ? Math.min(fanCount.value, 4) : 0));
+
+const fansFollowCurve = computed(() =>
+  aio.value.fan_speeds.slice(0, fanSlots.value).some((speed) => kindOf(speedMode(speed)) === "curve"),
+);
+
+function onFanSensor(source: SensorSource | null) {
+  aio.value.fan_temp_source = source ?? undefined;
+  config.markDirty();
+}
 
 function percentOf(pwm: number): number {
   return Math.round((pwm / 255) * 100);
@@ -233,21 +264,21 @@ const mac = computed(() =>
 
       <div class="slot">
         <div class="slot-id">
-          <span class="slot-icon pump" :class="`kind-${kindOf(pumpMode)}`"><Droplet :size="20" /></span>
+          <span class="slot-icon pump" :class="`kind-${pumpKind}`"><Droplet :size="20" /></span>
           <span class="slot-text">
             <span class="slot-label">{{ t("devices.aio.statPump") }}</span>
             <span class="mono slot-rpm">{{ pumpRpm !== null ? `${pumpRpm} rpm` : "—" }}</span>
           </span>
         </div>
         <SegmentedControl
-          :model-value="kindOf(pumpMode)"
+          :model-value="pumpKind"
           :options="pumpKindOptions"
           :label="t('fans.groupCard.speedModeLabel', { slot: t('devices.aio.statPump') })"
           :disabled="!pumpControl"
           @update:model-value="onPumpKind"
         />
         <div class="slot-detail">
-          <div v-if="pumpMode === 'constant'" class="fixed">
+          <div v-if="pumpKind === 'fixed'" class="fixed">
             <n-slider
               :value="pumpPwm()"
               :min="0"
@@ -268,34 +299,38 @@ const mac = computed(() =>
               @update:model-value="(v) => setPumpPwm(pwmOf(v))"
             />
           </div>
-          <div v-else-if="kindOf(pumpMode) === 'curve'" class="curve-chips">
-            <button
-              v-for="name in curveNames"
-              :key="name"
-              type="button"
-              class="chip"
-              :disabled="!pumpControl"
-              :class="{ selected: pumpMode === `curve:${name}` }"
-              :aria-pressed="pumpMode === `curve:${name}`"
-              @click="onPumpMode(`curve:${name}`)"
-            >
-              {{ name }}
+          <span v-else-if="pumpKind === 'curve' && pumpHasCurve" class="note">{{ t("devices.aio.pumpOwnCurve") }}</span>
+          <span v-else-if="pumpKind === 'curve'" class="note">
+            {{ t("devices.aio.pumpCurveMissing") }}
+            <button type="button" class="note-action" :disabled="!pumpControl" @click="usePumpCurve">
+              {{ t("devices.aio.pumpCurveCreate") }}
             </button>
-          </div>
-          <span v-else-if="pumpMode === '__mb_sync__'" class="note">
+          </span>
+          <span v-else-if="pumpKind === 'mb'" class="note">
             {{ device.pump_mb_sync_support ? t("fans.groupCard.mbFollowing") : t("devices.aio.pumpMbSyncUnavailable") }}
           </span>
           <span v-else class="note">{{ t("fans.groupCard.deviceControlled") }}</span>
         </div>
-        <template v-if="curveNameOf(pumpMode)">
-          <button type="button" class="curve-toggle" :aria-expanded="curveOpen.pump" @click="curveOpen.pump = !curveOpen.pump">
-            <ChevronDown :size="16" :class="{ flipped: curveOpen.pump }" />
-            {{ t(curveOpen.pump ? "devices.aio.hideCurve" : "devices.aio.editCurve", { name: curveNameOf(pumpMode) }) }}
-          </button>
-          <InlineCurveEditor v-if="curveOpen.pump" class="slot-curve" :name="curveNameOf(pumpMode)!" :disabled="!pumpControl" />
-        </template>
+        <PumpCurveEditor
+          v-if="pumpKind === 'curve' && pumpHasCurve"
+          class="slot-curve"
+          :device-id="device.device_id"
+          :curve="aio.pump_curve!"
+          :disabled="!pumpControl"
+        />
         <span v-if="!pumpControl" class="note full">{{ t("devices.aio.controlUnavailable") }}</span>
       </div>
+
+      <ChannelSensor
+        v-if="fansFollowCurve"
+        class="fans-sensor"
+        :model-value="aio.fan_temp_source"
+        :channel="device.device_id"
+        :label="t('devices.aio.fanTemperature')"
+        :placeholder="t('fans.groupCard.temperatureFromCurve')"
+        :disabled="!hasFan"
+        @update:model-value="onFanSensor"
+      />
 
       <div v-for="slot in fanSlots" :key="slot - 1" class="slot">
         <div class="slot-id">
@@ -364,6 +399,7 @@ const mac = computed(() =>
             v-if="curveOpen[`fan${slot}`]"
             class="slot-curve"
             :name="curveNameOf(speedMode(aio.fan_speeds[slot - 1]))!"
+            :channel="aio.fan_temp_source ? device.device_id : undefined"
             :disabled="!hasFan"
           />
         </template>
@@ -641,6 +677,25 @@ const mac = computed(() =>
 }
 .note.full {
   flex-basis: 100%;
+}
+.note-action {
+  margin-left: var(--space-2);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.note-action:hover:not(:disabled) {
+  color: var(--accent-hover);
+}
+.note-action:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.fans-sensor {
+  padding: var(--space-2) var(--space-4) 0 var(--space-3);
 }
 .curve-toggle {
   display: inline-flex;

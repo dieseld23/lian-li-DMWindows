@@ -141,6 +141,8 @@ export interface TelemetrySnapshot {
   coolant_temps: Record<string, number>;
   /** Missing on daemons older than the live curve marker. */
   curve_temperatures?: Record<string, CurveTemperature>;
+  /** Readings of pumps on their own curve and of fan groups with their own sensor. Missing on older daemons. */
+  channel_temperatures?: Record<string, CurveTemperature>;
   streaming_active: boolean;
   openrgb_status: OpenRgbServerStatus;
   /** Active pixel cleaner sessions keyed by target ID, card index, or "all" for multi-LCD concurrency. */
@@ -414,6 +416,8 @@ export interface FanCurve {
 
 export interface FanGroup {
   device_id?: string | null;
+  /** Read by this group's curves in place of each curve's own sensor. */
+  temp_source?: SensorSource | null;
   speeds: FanSpeed[];
 }
 
@@ -578,9 +582,19 @@ export interface RgbPreset {
 }
 
 // ─── AIO ──────────────────────────────────────────────────────────────────────
+/** A pump's own curve. Its percent spans the pump's speed range, unlike a fan curve's duty. */
+export interface PumpCurve {
+  temp_source?: SensorSource | null;
+  curve: [number, number][];
+}
+
 export interface AioConfig {
   pump_speed: FanSpeed;
+  /** Followed while pump_speed is PUMP_CURVE_KEY. */
+  pump_curve?: PumpCurve | null;
   fan_speeds: FanSpeed[];
+  /** Read by this AIO's fan curves in place of each curve's own sensor. */
+  fan_temp_source?: SensorSource | null;
   theme_index: number;
   brightness: number;
   rotation: number;
@@ -722,6 +736,7 @@ export type PendingActionKind = "bind" | "unbind" | "switch" | "fan-quantity";
 
 export const MB_SYNC_KEY = "__mb_sync__";
 export const MB_SYNC_PREFIX = "__mb_sync__:";
+export const PUMP_CURVE_KEY = "__pump_curve__";
 
 export interface PwmHeader {
   id: string;

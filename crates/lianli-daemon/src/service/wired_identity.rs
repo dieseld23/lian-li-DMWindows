@@ -384,6 +384,7 @@ mod tests {
             fans: Some(FanConfig {
                 speeds: vec![FanGroup {
                     device_id: Some("hid:shared:port2".into()),
+                    temp_source: None,
                     speeds: std::array::from_fn(|_| FanSpeed::Constant(70)),
                 }],
                 ..Default::default()
@@ -528,6 +529,7 @@ mod tests {
         let fans = config.fans.as_mut().unwrap();
         fans.speeds.push(FanGroup {
             device_id: Some("hid:0cf2:a102:1-2:port2".into()),
+            temp_source: None,
             speeds: std::array::from_fn(|_| FanSpeed::Constant(90)),
         });
         config

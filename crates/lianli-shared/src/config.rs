@@ -1,6 +1,6 @@
-use crate::aio::AioConfig;
+use crate::aio::{AioConfig, PumpCurve};
 use crate::device_id::DeviceFamily;
-use crate::fan::{FanConfig, FanCurve};
+use crate::fan::{FanConfig, FanCurve, FanSpeed, PUMP_CURVE_KEY};
 use crate::media::{
     DoublegaugeDescriptor, MediaFraming, MediaType, SensorDescriptor, SensorSourceConfig,
 };
@@ -487,6 +487,8 @@ impl AppConfig {
             bail!("default_fps must be greater than zero");
         }
 
+        cfg.adopt_pump_curves();
+
         for device in &mut cfg.lcds {
             let normalized = (device.orientation % 360.0 + 360.0) % 360.0;
             let snapped = ((normalized + 45.0) / 90.0).floor() * 90.0;
@@ -523,7 +525,28 @@ impl AppConfig {
             ..Default::default()
         };
         self.aio.insert(aio_device_id.to_string(), aio);
+        self.adopt_pump_curves();
         true
+    }
+
+    /// Gives each pump that names a fan curve a copy of it as the pump's own
+    /// curve. A pump naming a curve that no longer exists is left alone, so it
+    /// keeps running at full speed.
+    pub fn adopt_pump_curves(&mut self) {
+        for aio in self.aio.values_mut() {
+            let speed = &aio.pump_speed;
+            let FanSpeed::Curve(name) = speed else {
+                continue;
+            };
+            if speed.is_off() || speed.is_mb_sync() || speed.is_pump_curve() {
+                continue;
+            }
+            let Some(curve) = self.fan_curves.iter().rev().find(|c| c.name == *name) else {
+                continue;
+            };
+            aio.pump_curve = Some(PumpCurve::from(curve));
+            aio.pump_speed = FanSpeed::Curve(PUMP_CURVE_KEY.into());
+        }
     }
 }
 
@@ -531,6 +554,108 @@ pub type ConfigKey = String;
 
 pub fn config_identity(cfg: &LcdConfig) -> ConfigKey {
     to_string(cfg).unwrap_or_else(|_| cfg.device_id())
+}
+
+#[cfg(test)]
+mod pump_curve_tests {
+    use super::*;
+    use crate::fan::FanSpeed;
+    use crate::sensors::SensorSource;
+
+    fn load(json: &str) -> AppConfig {
+        AppConfig::from_reader(json.as_bytes(), Path::new("config.json"))
+            .unwrap()
+            .0
+    }
+
+    const SHARED_CURVE: &str = r#"{
+        "fan_curves":[
+            {"name":"Quiet","curve":[[10,10],[20,20]]},
+            {"name":"Quiet","temp_source":{"type":"cpu_usage"},"curve":[[30,20],[85,100]]}
+        ],
+        "aio":{"h2":{"pump_speed":"Quiet","fan_speeds":["Quiet","Quiet","Quiet","off"]}}
+    }"#;
+
+    #[test]
+    fn a_pump_on_a_fan_curve_gets_a_copy_of_the_curve_that_ran() {
+        let config = load(SHARED_CURVE);
+        let aio = &config.aio["h2"];
+        assert!(aio.pump_speed.is_pump_curve());
+        let own = aio.pump_curve.as_ref().unwrap();
+        assert_eq!(own.curve, vec![(30.0, 20.0), (85.0, 100.0)]);
+        assert_eq!(own.temp_source, Some(SensorSource::CpuUsage));
+    }
+
+    #[test]
+    fn the_fans_and_the_fan_curve_list_are_left_as_they_were() {
+        let config = load(SHARED_CURVE);
+        assert_eq!(config.fan_curves.len(), 2);
+        assert_eq!(
+            config.aio["h2"].fan_speeds[..3],
+            std::array::from_fn::<_, 3, _>(|_| FanSpeed::Curve("Quiet".into()))
+        );
+    }
+
+    #[test]
+    fn a_curve_run_by_a_command_keeps_the_command() {
+        let config = load(
+            r#"{"fan_curves":[{"name":"Cmd","temp_command":"echo 40","curve":[[30,20],[85,100]]}],
+                "aio":{"h2":{"pump_speed":"Cmd"}}}"#,
+        );
+        assert_eq!(
+            config.aio["h2"].pump_curve.as_ref().unwrap().temp_source,
+            Some(SensorSource::Command {
+                cmd: "echo 40".into()
+            })
+        );
+    }
+
+    #[test]
+    fn a_curve_on_the_default_sensor_stays_on_the_default() {
+        let config = load(
+            r#"{"fan_curves":[{"name":"Plain","curve":[[30,20],[85,100]]}],
+                "aio":{"h2":{"pump_speed":"Plain"}}}"#,
+        );
+        assert_eq!(
+            config.aio["h2"].pump_curve.as_ref().unwrap().temp_source,
+            None
+        );
+    }
+
+    #[test]
+    fn pumps_that_follow_no_fan_curve_are_not_touched() {
+        let config = load(
+            r#"{"fan_curves":[{"name":"Quiet","curve":[[30,20],[85,100]]}],
+                "aio":{
+                    "fixed":{"pump_speed":128},
+                    "device":{"pump_speed":"off"},
+                    "board":{"pump_speed":"__mb_sync__"},
+                    "gone":{"pump_speed":"Deleted"}
+                }}"#,
+        );
+        for id in ["fixed", "device", "board", "gone"] {
+            assert_eq!(config.aio[id].pump_curve, None, "{id}");
+        }
+        assert_eq!(
+            config.aio["gone"].pump_speed,
+            FanSpeed::Curve("Deleted".into())
+        );
+    }
+
+    #[test]
+    fn a_pump_slot_moved_out_of_an_old_fan_group_gets_its_own_curve_too() {
+        let mut config: AppConfig = serde_json::from_str(
+            r#"{"fan_curves":[{"name":"Quiet","curve":[[30,20],[85,100]]}],
+                "fans":{"speeds":[{"device_id":"h2","speeds":[100,100,100,"Quiet"]}]}}"#,
+        )
+        .unwrap();
+        assert!(config.migrate_aio_fangroup("h2"));
+        assert!(config.aio["h2"].pump_speed.is_pump_curve());
+        assert_eq!(
+            config.aio["h2"].pump_curve.as_ref().unwrap().curve,
+            vec![(30.0, 20.0), (85.0, 100.0)]
+        );
+    }
 }
 
 #[cfg(test)]

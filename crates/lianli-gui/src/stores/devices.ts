@@ -207,6 +207,11 @@ export const useDevicesStore = defineStore("devices", () => {
     return readings && Object.prototype.hasOwnProperty.call(readings, curveName) ? readings[curveName] : null;
   }
 
+  function channelTemperature(channel: string): CurveTemperature | null {
+    const readings = telemetry.value.channel_temperatures;
+    return readings && Object.prototype.hasOwnProperty.call(readings, channel) ? readings[channel] : null;
+  }
+
   // Returning the previous array when nothing changed keeps every poll from re-rendering
   // the warning banner, sidebar icon and tray status.
   const failingCurves = computed<string[]>((previous) => {
@@ -255,6 +260,7 @@ export const useDevicesStore = defineStore("devices", () => {
     fanSlotRpms,
     coolantTemp,
     curveTemperature,
+    channelTemperature,
     failingCurves,
     history,
     applyPoll,

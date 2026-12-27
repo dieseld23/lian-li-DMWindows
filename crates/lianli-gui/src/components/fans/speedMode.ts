@@ -1,5 +1,5 @@
 import type { FanCurve, FanGroup, FanSpeed, SensorSource } from "@/types";
-import { MB_SYNC_KEY } from "@/types";
+import { MB_SYNC_KEY, PUMP_CURVE_KEY } from "@/types";
 import { IS_WINDOWS } from "@/utils/platform";
 
 export type FanSlots = [FanSpeed, FanSpeed, FanSpeed, FanSpeed];
@@ -45,7 +45,12 @@ export function groupRunsCurves(group: FanGroup): boolean {
 
 // Stricter than the daemon so new names never look like MB Sync in the GUI.
 export function isReservedCurveName(name: string): boolean {
-  return name === "off" || name.startsWith(MB_SYNC_KEY);
+  return name === "off" || name === PUMP_CURVE_KEY || name.startsWith(MB_SYNC_KEY);
+}
+
+// Mirrors pump_channel in lianli-shared.
+export function pumpChannel(deviceId: string): string {
+  return `pump:${deviceId}`;
 }
 
 const DEFAULT_CURVE_COMMAND = "cat /sys/class/thermal/thermal_zone0/temp | awk '{print $1/1000}'";

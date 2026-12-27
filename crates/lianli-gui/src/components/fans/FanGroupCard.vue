@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { ChevronDown, ChevronRight, Fan, Info } from "lucide-vue-next";
-import type { DeviceInfo, FanGroup, FanSpeed, PwmHeader } from "@/types";
+import type { DeviceInfo, FanGroup, FanSpeed, PwmHeader, SensorSource } from "@/types";
 import { MB_SYNC_KEY, MB_SYNC_PREFIX } from "@/types";
 import { decodeSpeedMode, fillSlots, isMbSyncGroup, speedModeOf } from "./speedMode";
 import { useConfigStore } from "@/stores/config";
@@ -10,6 +10,7 @@ import { useDaemonStore } from "@/stores/daemon";
 import { useDeviceNamesStore } from "@/stores/deviceNames";
 import { useThemeStore } from "@/stores/theme";
 import NumberField from "@/components/common/NumberField.vue";
+import ChannelSensor from "@/components/fans/ChannelSensor.vue";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
 import { FAMILY_DISPLAY } from "@/constants";
 import { useTranslate } from "@/i18n";
@@ -189,9 +190,29 @@ const mbAvailable = computed(() => props.device.mb_sync_support || props.pwmHead
 
 const failingCurves = computed(() => new Set(daemon.connected ? devices.failingCurves : []));
 
+// With a sensor of its own the group runs on that reading, so a curve's lost sensor does not affect it.
+const ownSensorLost = computed(() => {
+  if (!props.group.temp_source || !daemon.connected) return false;
+  return devices.channelTemperature(props.device.device_id)?.full_speed_fallback ?? false;
+});
+
+function curveFailing(name: string): boolean {
+  return !props.group.temp_source && failingCurves.value.has(name);
+}
+
 function slotCurveFailing(slot: number): boolean {
   const mode = modeOf(slot);
-  return mode.startsWith("curve:") && failingCurves.value.has(mode.slice("curve:".length));
+  if (!mode.startsWith("curve:")) return false;
+  return props.group.temp_source ? ownSensorLost.value : curveFailing(mode.slice("curve:".length));
+}
+
+const followsCurve = computed(() =>
+  Array.from({ length: visibleSlots.value }, (_, slot) => modeOf(slot)).some((mode) => mode.startsWith("curve:")),
+);
+
+function onSensor(source: SensorSource | null) {
+  props.group.temp_source = source ?? undefined;
+  config.markDirty();
 }
 
 function kindValue(kind: ModeKind, slot: number): string | null {
@@ -247,6 +268,15 @@ function onAllKind(kind: ModeKind) {
       <span>{{ t("fans.groupCard.mbUnavailable") }}</span>
     </p>
 
+    <ChannelSensor
+      v-if="expanded && followsCurve"
+      :model-value="group.temp_source"
+      :channel="device.device_id"
+      :label="t('fans.groupCard.temperature')"
+      :placeholder="t('fans.groupCard.temperatureFromCurve')"
+      @update:model-value="onSensor"
+    />
+
     <div v-if="expanded" class="slots">
       <div v-for="slot in visibleSlots" :key="slot - 1" class="slot">
         <div class="slot-id">
@@ -292,10 +322,10 @@ function onAllKind(kind: ModeKind) {
               class="chip"
               :class="{ selected: modeOf(slot - 1) === `curve:${name}` }"
               :aria-pressed="modeOf(slot - 1) === `curve:${name}`"
-              :title="failingCurves.has(name) ? t('fans.sensorLost.chipTitle') : undefined"
+              :title="curveFailing(name) ? t('fans.sensorLost.chipTitle') : undefined"
               @click="onMode(slot - 1, `curve:${name}`)"
             >
-              <span v-if="failingCurves.has(name)" class="warn-dot" aria-hidden="true" />
+              <span v-if="curveFailing(name)" class="warn-dot" aria-hidden="true" />
               {{ name }}
             </button>
             <span v-if="slotCurveFailing(slot - 1)" class="failing-text">{{ t("fans.sensorLost.slot") }}</span>

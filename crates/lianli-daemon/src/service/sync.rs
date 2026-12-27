@@ -569,6 +569,15 @@ impl ServiceManager {
                 .map(|aio| aio.curve_temperatures())
                 .unwrap_or_default(),
         );
+        let mut channel_temperatures = self
+            .controllers
+            .fan
+            .as_ref()
+            .map(|fan| fan.channel_temperatures())
+            .unwrap_or_default();
+        if let Some(aio) = &self.controllers.aio {
+            channel_temperatures.extend(aio.channel_temperatures());
+        }
         {
             let mut ipc_state = self.ipc.state.lock();
             for (index, status) in &mut ipc_state.telemetry.media_preparation {
@@ -582,6 +591,7 @@ impl ServiceManager {
             ipc_state.telemetry.coolant_temps = coolant_temps;
             ipc_state.telemetry.pump_rpms = pump_rpms;
             ipc_state.telemetry.curve_temperatures = curve_temperatures;
+            ipc_state.telemetry.channel_temperatures = channel_temperatures;
             ipc_state.telemetry.pixel_clean_statuses = ipc_state.pixel_clean_statuses();
             ipc_state.telemetry.unresponsive_dongle = self.wireless_recovery.unresponsive_dongle();
             ipc_state.devices = devices;
