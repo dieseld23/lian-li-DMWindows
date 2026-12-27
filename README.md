@@ -85,13 +85,17 @@ TX/RX dongles, three UNI FAN TL wireless groups and a HydroShift LCD AIO.
 | Sensors: CPU usage, memory, NVIDIA GPU, network and disk rates | Works |
 | CPU temperature on AMD Ryzen (through the PawnIO driver) | Works when the daemon runs as the service |
 | Temperature-driven fan curves | Work on the wireless fan groups |
-| AIO pump on a curve | Works on the HydroShift LCD AIO. Fixed speed and motherboard sync are not yet tested |
+| A temperature sensor per fan group | Added in 1.4.1-Win. Not yet tested |
+| AIO pump on its own curve | Works on the HydroShift LCD AIO. Fixed speed and motherboard sync are not yet tested |
+| Motherboard temperatures | Work on the MSI MAG X870E Tomahawk WiFi. Other boards are read only after you turn on a setting; see [docs/windows-sensors.md](docs/windows-sensors.md) |
+| Drive temperatures | Listed for NVMe drives |
+| Intel CPU temperature | Added in 1.4.1-Win. Not yet tested on Intel hardware |
 | LCD images, video and sensor gauges | Reported working. Custom templates are not yet tested |
 | LCD pixel cleaner | Runs on the HydroShift LCD AIO |
 | Lighting effects | Not yet tested |
 | Running as a Windows service | Works. Starting at boot is configured but not yet confirmed after a restart |
 | Setup program | In [Releases](https://github.com/dieseld23/lian-li-DMWindows/releases). Installing, updating in place and uninstalling were tested in Windows Sandbox, without devices attached |
-| Intel CPU temperature, motherboard sensors, motherboard fan-header sync | Not available yet |
+| Motherboard fan-header sync | Not available yet |
 | LCD template catalog downloads | Not available yet |
 | Using a screen as an extra monitor (Desktop mode) | Not available on Windows |
 
@@ -160,9 +164,9 @@ If you try a device on Windows, please report the result.
   Windows Services console.
 - **FFmpeg**, for video and GIF playback on LCDs. The setup program includes
   it. A build from source needs the FFmpeg shared libraries on `PATH`.
-- **[PawnIO](https://pawnio.eu)** if you want CPU temperature on AMD Ryzen.
-  It is a signed kernel driver that this project does not bundle. Without it,
-  fan curves can still follow the GPU temperature.
+- **[PawnIO](https://pawnio.eu)** if you want CPU or motherboard
+  temperatures. It is a signed kernel driver that this project does not
+  bundle. Without it, fan curves can still follow the GPU or a drive.
 
 No driver change is needed for the devices themselves. Windows already binds
 them to WinUSB or its HID driver.
@@ -334,9 +338,9 @@ generative AI helped analyze USB captures and vendor software, and helped
 build the frontend. The Windows port was also written with AI assistance and
 checked on real hardware as described above.
 
-CPU temperature reading uses the [PawnIO](https://pawnio.eu) driver and its
-`AMDFamily17` module by namazso (LGPL-2.1-or-later, license in
-`crates/lianli-shared/vendor/pawnio`).
+CPU and motherboard temperature reading uses the [PawnIO](https://pawnio.eu)
+driver and its `AMDFamily17`, `IntelMSR` and `LpcIO` modules by namazso
+(LGPL-2.1-or-later, license in `crates/lianli-shared/vendor/pawnio`).
 
 The setup program also installs an unmodified [FFmpeg](https://ffmpeg.org)
 build that includes GPL components, licensed under the GNU General Public

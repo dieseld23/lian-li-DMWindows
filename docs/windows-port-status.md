@@ -684,3 +684,31 @@ other, so a PC running the 0.1.0-alpha build needs both replaced together,
 which the setup program does.
 
 `packaging/debian/build.sh` still accepts only a plain `X.Y.Z` version.
+
+## Release 1.4.1-Win (2026-12-27)
+
+Tagged `v1.4.1-Win`. It contains everything up to this point: the original
+project's 1.4.1, the pump's own curve, a temperature sensor per fan group,
+the motherboard, drive and Intel CPU temperature sensors, the AIO screen
+settings hidden for wired coolers, and the retry of a cancelled read below.
+
+HydroShift reconnect on media swap. Each time a settings save swapped the
+HydroShift screen's media, the daemon logged a failed read
+(`ERROR_OPERATION_ABORTED`), reopened the device and re-sent the screen
+settings. hidapi leaves a timed-out Windows read pending, and Windows cancels
+a thread's pending reads when the thread exits, which the old stream thread
+does on a swap. The next read on the handle reports the cancellation once.
+`HidrawTransport::read_timeout` now reads again on the same handle for that
+error; a second failure still reopens. Seen in a test daemon log as two
+aborts, each about two seconds after a "media swapped" line, and none in the
+other 53 minutes.
+
+The setup file was built as described for 0.1.0-alpha and is the one
+installed on the development PC, where the service listed twelve temperature
+sensors and the pump followed its own curve.
+
+Checked: workspace tests, Clippy and formatting on Windows; the Linux check
+in WSL; install, update in place and uninstall in Windows Sandbox.
+
+Not checked on hardware: the read retry on a real media swap, a fan group on
+a sensor of its own, the LCD CPU gauge under load, and the Intel CPU sensor.
