@@ -64,8 +64,11 @@ if ($manifest -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"
     throw 'Could not read the version from Cargo.toml.'
 }
 $Version = $Matches[1]
-# Windows file version fields take numbers only, so a pre-release label stays out of them.
-$NumericVersion = ($Version -split '-')[0]
+# Windows file version fields take numbers only: the original app's three, then this
+# port's own revision, which is the 2 of 1.4.1-Win.2 and 0 for a version without one.
+$Base, $Label = $Version -split '-', 2
+$Revision = if ($Label -match '\.(\d+)$') { $Matches[1] } else { '0' }
+$NumericVersion = "$Base.$Revision"
 
 $Stage = Join-Path $OutputDir 'stage'
 if (Test-Path $Stage) { Remove-Item $Stage -Recurse -Force }
