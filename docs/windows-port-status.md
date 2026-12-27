@@ -712,3 +712,28 @@ in WSL; install, update in place and uninstall in Windows Sandbox.
 
 Not checked on hardware: the read retry on a real media swap, a fan group on
 a sensor of its own, the LCD CPU gauge under load, and the Intel CPU sensor.
+
+## Version 1.4.1-Win.2 and the startup settings (2026-12-27)
+
+The port's own releases on one version of the original app are now told
+apart by a number after `-Win`: `1.4.1-Win`, then `1.4.1-Win.2`, and so on.
+The part before `-Win` always equals the original app's version, and the
+number starts over when that version changes. The workspace version is
+`1.4.1-Win.2`. It is not released.
+
+- The update check compares the three numbers and then this revision, so
+  an installed `1.4.1-Win.2` is told about `1.4.1-Win.3`. The published
+  `1.4.1-Win` compares the three numbers only and will not announce a
+  later revision of 1.4.1.
+- The setup program's Windows file version carries the revision as its
+  fourth field, `1.4.1.2`.
+
+The app gained two settings on Windows, kept in the user's registry: Run at
+startup, which adds the app to the programs Windows starts at sign-in, and
+Start minimized, which opens the app hidden in the notification area on
+every launch. A window that starts hidden is shown after 20 seconds if its
+icon has not appeared. Uninstalling removes the startup entry.
+
+Checked: the app's tests on Windows and in WSL; in Windows Sandbox, a normal
+start, a hidden start that stayed hidden, reopening by a second launch, and
+the uninstaller's cleanup. Not checked: the two switches in a running app.

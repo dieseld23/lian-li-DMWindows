@@ -196,8 +196,10 @@ run it. It needs administrator rights.
   settings.
 
 Version numbers follow the original app, with `-Win` added: 1.4.1-Win is this
-port built on version 1.4.1 of the original. The first release was numbered
-0.1.0-alpha, before this scheme.
+port built on version 1.4.1 of the original. A later release of the port on
+the same original version adds a number, as in 1.4.1-Win.2, and the number
+starts over when the original app's version changes. The first release was
+numbered 0.1.0-alpha, before this scheme.
 
 ## Building
 
