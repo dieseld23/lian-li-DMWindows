@@ -22,10 +22,15 @@ interface CachedRelease {
 
 const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
 
-/** The numbers of a version. A suffix such as the -Win of 1.4.1-Win names the edition and is not compared. */
+/**
+ * The numbers of a version: the original app's three, then this edition's own revision, which is
+ * the 2 of 1.4.1-Win.2 and 0 when the suffix ends without a number. The edition's name is not compared.
+ */
 export function parseVersion(value: string): number[] | null {
   const match = VERSION.exec(value);
-  return match ? match.slice(1, 4).map(Number) : null;
+  if (!match) return null;
+  const revision = /\.(\d+)$/.exec(match[4] ?? "");
+  return [...match.slice(1, 4).map(Number), revision ? Number(revision[1]) : 0];
 }
 
 // Keeps the suffix, because the release's tag and its page carry it.
@@ -37,7 +42,7 @@ export function isNewer(candidate: string, current: string): boolean {
   const next = parseVersion(candidate);
   const running = parseVersion(current);
   if (!next || !running) return false;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < next.length; i++) {
     if (next[i] !== running[i]) return next[i] > running[i];
   }
   return false;
