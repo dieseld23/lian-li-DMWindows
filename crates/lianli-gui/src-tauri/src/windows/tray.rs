@@ -5,6 +5,7 @@ use crate::command_error::CommandError;
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -20,6 +21,7 @@ const QUIT_REQUESTED_EVENT: &str = "app://quit-requested";
 const TRAY_ID: &str = "lianli";
 const OPEN_ITEM: &str = "open";
 const QUIT_ITEM: &str = "quit";
+const START_HIDDEN_GRACE: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -55,6 +57,14 @@ struct Tray {
     icon: Option<(TrayIcon, TrayStatus)>,
     requested: Option<TrayStatus>,
     minimized: bool,
+}
+
+impl Tray {
+    /// The window started hidden and the frontend has not yet asked for the
+    /// icon that brings it back.
+    fn awaiting_first_icon(&self) -> bool {
+        self.minimized && self.requested.is_none()
+    }
 }
 
 #[derive(Default)]
@@ -145,6 +155,51 @@ pub fn minimized(window: &tauri::Window) {
 pub fn init(app: &AppHandle) {
     app.manage(TraySlot::default());
     app.manage(EditorDraft::default());
+}
+
+fn mark_hidden(app: &AppHandle) -> bool {
+    let Some(slot) = app.try_state::<TraySlot>() else {
+        return false;
+    };
+    let Ok(mut tray) = slot.0.lock() else {
+        return false;
+    };
+    tray.minimized = true;
+    true
+}
+
+fn stranded(app: &AppHandle) -> bool {
+    let Some(slot) = app.try_state::<TraySlot>() else {
+        return true;
+    };
+    let waiting = slot.0.lock().map(|tray| tray.awaiting_first_icon());
+    waiting.unwrap_or(true)
+}
+
+/// The main window is created hidden. This shows it, unless the user chose to
+/// start minimized, in which case it stays hidden until its icon is used.
+pub fn show_at_start(app: &AppHandle) {
+    let start_hidden = crate::launch_options::start_minimized() && mark_hidden(app);
+    if !start_hidden {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+        }
+        return;
+    }
+    let handle = app.clone();
+    // Detached: it wakes once and ends. A window whose page never loads would
+    // otherwise stay hidden with no icon to open it.
+    let spawned = std::thread::Builder::new()
+        .name("start-hidden-grace".into())
+        .spawn(move || {
+            std::thread::sleep(START_HIDDEN_GRACE);
+            if stranded(&handle) {
+                show_main_window(&handle);
+            }
+        });
+    if spawned.is_err() {
+        show_main_window(app);
+    }
 }
 
 fn request_exit(app: &AppHandle) {
@@ -271,8 +326,18 @@ pub fn set_tray_status(app: AppHandle, status: TrayStatus) -> Result<(), Command
         .0
         .lock()
         .map_err(|_| CommandError::from("Tray state is unavailable"))?;
+    let started_hidden = tray.awaiting_first_icon();
     tray.requested = Some(status);
-    apply(&app, &mut tray).map_err(|error| CommandError::from(error.to_string()))
+    let applied = apply(&app, &mut tray).map_err(|error| CommandError::from(error.to_string()));
+    if started_hidden {
+        if tray.icon.is_some() {
+            let _ = app.emit("tray://hidden", ());
+        } else {
+            drop(tray);
+            show_main_window(&app);
+        }
+    }
+    applied
 }
 
 #[tauri::command]

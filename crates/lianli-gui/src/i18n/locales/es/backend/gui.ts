@@ -40,6 +40,9 @@ const messages: typeof en = {
     cacheUnavailable: "La caché de instalación no está disponible",
     alreadyRunning: "Ya hay una comprobación de instalación en curso. Vuelve a intentarlo en breve.",
   },
+  launch: {
+    saveFailed: "No se puede guardar la configuración de inicio: {error}",
+  },
   curveFiles: {
     unreadable: "No se puede leer el archivo de curvas de ventilador: {error}",
     tooLarge: "El archivo de curvas de ventilador supera los 64 KB",

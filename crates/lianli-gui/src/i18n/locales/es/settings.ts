@@ -15,6 +15,12 @@ const messages: typeof en = {
     iconLight: "Claro",
     iconDark: "Oscuro",
   },
+  launch: {
+    runAtStartup: "Ejecutar al inicio",
+    runAtStartupHint: "Abre la app cuando inicias sesión en Windows. El servicio del daemon controla los ventiladores y la iluminación, y se inicia con Windows de cualquier modo.",
+    startMinimized: "Iniciar minimizada",
+    startMinimizedHint: "Inicia la app oculta en la bandeja. Haz clic en su icono para abrir la ventana.",
+  },
   appearance: {
     title: "Apariencia",
     style: "Estilo",

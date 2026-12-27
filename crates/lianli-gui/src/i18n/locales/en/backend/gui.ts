@@ -36,6 +36,9 @@ export default {
     cacheUnavailable: "Installation cache is unavailable",
     alreadyRunning: "An installation check is already running. Try again shortly.",
   },
+  launch: {
+    saveFailed: "Cannot save the startup settings: {error}",
+  },
   curveFiles: {
     unreadable: "Cannot read the fan curve file: {error}",
     tooLarge: "The fan curve file is larger than 64 KB",

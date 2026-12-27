@@ -14,6 +14,8 @@ mod external_link;
 #[cfg(unix)]
 mod installation;
 #[cfg(unix)]
+mod launch_options;
+#[cfg(unix)]
 mod managed_import;
 #[cfg(unix)]
 mod service_operations;
@@ -31,6 +33,9 @@ mod external_link;
 #[cfg(windows)]
 #[path = "windows/installation.rs"]
 mod installation;
+#[cfg(windows)]
+#[path = "windows/launch_options.rs"]
+mod launch_options;
 #[cfg(windows)]
 #[path = "windows/managed_import.rs"]
 mod managed_import;
@@ -490,6 +495,8 @@ pub fn run() {
             container_setup_proposal,
             container_setup,
             desktop_appearance::desktop_appearance,
+            launch_options::launch_options,
+            launch_options::set_launch_options,
             tray::tray_available,
             tray::set_tray_status,
             tray::quit_app,
@@ -507,6 +514,8 @@ pub fn run() {
             session_worker::start();
             desktop_appearance::watch(app.handle().clone());
             tray::init(app.handle());
+            #[cfg(windows)]
+            tray::show_at_start(app.handle());
             if let Some(win) = app.get_webview_window("main") {
                 apply_platform_decorations(&win);
                 #[cfg(debug_assertions)]

@@ -12,6 +12,12 @@ const messages: typeof en = {
     iconLight: "浅色",
     iconDark: "深色",
   },
+  launch: {
+    runAtStartup: "开机启动",
+    runAtStartupHint: "登录 Windows 时打开本程序。风扇和灯效由守护进程服务控制，该服务始终随 Windows 启动。",
+    startMinimized: "启动时最小化",
+    startMinimizedHint: "启动时隐藏到托盘。点击托盘图标可打开窗口。",
+  },
   appearance: {
     title: "外观",
     style: "样式",

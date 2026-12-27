@@ -10,6 +10,12 @@ export default {
     iconLight: "Light",
     iconDark: "Dark",
   },
+  launch: {
+    runAtStartup: "Run at startup",
+    runAtStartupHint: "Opens the app when you sign in to Windows. The daemon service controls your fans and lighting and starts with Windows either way.",
+    startMinimized: "Start minimized",
+    startMinimizedHint: "Starts the app hidden in the tray. Click its icon there to open the window.",
+  },
   appearance: {
     title: "Appearance",
     style: "Style",

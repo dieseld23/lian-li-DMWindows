@@ -34,11 +34,11 @@ pub async fn desktop_appearance() -> DesktopAppearance {
         .unwrap_or_default()
 }
 
-fn wide(text: &str) -> Vec<u16> {
+pub(crate) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-fn read_dword(key: &str, value: &str) -> Option<u32> {
+pub(crate) fn read_dword(key: &str, value: &str) -> Option<u32> {
     let (key, value) = (wide(key), wide(value));
     let mut data = 0u32;
     let mut size = std::mem::size_of::<u32>() as u32;

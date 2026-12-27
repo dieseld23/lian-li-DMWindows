@@ -35,6 +35,9 @@ const messages: typeof en = {
     cacheUnavailable: "安装检查缓存不可用",
     alreadyRunning: "安装检查正在进行。请稍后重试。",
   },
+  launch: {
+    saveFailed: "无法保存启动设置：{error}",
+  },
   curveFiles: {
     unreadable: "无法读取风扇曲线文件：{error}",
     tooLarge: "风扇曲线文件超过 64 KB",

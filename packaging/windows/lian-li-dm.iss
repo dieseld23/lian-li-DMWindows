@@ -236,6 +236,10 @@ begin
   if RegValueExists(HKLM, '{#SettingsKey}', 'VendorServicesManual') then
     Arguments := Arguments + ' -RestoreVendorServices';
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM lianli-gui.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  { The app writes these itself for its startup settings, so Setup has no record of them. }
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#AppName}');
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', '{#AppName}');
+  RegDeleteKeyIncludingSubkeys(HKCU, '{#SettingsKey}');
   Sleep(500);
   if not RunServiceScript(ExpandConstant('{app}\scripts\uninstall-service.ps1'), Arguments, Failure) then
     RaiseException(FmtMessage(CustomMessage('RemoveServiceFailed'), [Failure]));

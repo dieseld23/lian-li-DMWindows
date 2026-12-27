@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted } from "vue";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
 import { useThemeStore, type ThemePreference } from "@/stores/theme";
 import { useTrayStore, type TrayIconStyle } from "@/stores/tray";
+import { useLaunchOptionsStore } from "@/stores/launchOptions";
 import { DEFAULT_ACCENT } from "@/theme/palette";
 import { useTranslate } from "@/i18n";
 import { IS_WINDOWS } from "@/utils/platform";
 
 const theme = useThemeStore();
 const tray = useTrayStore();
+const launch = useLaunchOptionsStore();
 const t = useTranslate();
+
+onMounted(() => void launch.load());
 
 const ACCENT_SWATCHES = [
   "#3584e4",
@@ -96,6 +100,36 @@ function onCustomPicked(value: string) {
         @update:model-value="(v: TrayIconStyle) => tray.setIconStyle(v)"
       />
     </div>
+
+    <template v-if="launch.options">
+      <div class="row">
+        <div class="row-text">
+          <span class="row-title">{{ t("settings.launch.runAtStartup") }}</span>
+          <span class="row-hint">{{ t("settings.launch.runAtStartupHint") }}</span>
+        </div>
+        <n-switch
+          :value="launch.options.run_at_startup"
+          :disabled="launch.saving"
+          :aria-label="t('settings.launch.runAtStartup')"
+          @update:value="(v: boolean) => launch.set({ run_at_startup: v })"
+        />
+      </div>
+
+      <div class="row">
+        <div class="row-text">
+          <span class="row-title">{{ t("settings.launch.startMinimized") }}</span>
+          <span class="row-hint">{{ t("settings.launch.startMinimizedHint") }}</span>
+        </div>
+        <n-switch
+          :value="launch.options.start_minimized"
+          :disabled="launch.saving"
+          :aria-label="t('settings.launch.startMinimized')"
+          @update:value="(v: boolean) => launch.set({ start_minimized: v })"
+        />
+      </div>
+
+      <span v-if="launch.error" class="row-hint" role="alert">{{ launch.error }}</span>
+    </template>
 
     <div class="divider" />
 

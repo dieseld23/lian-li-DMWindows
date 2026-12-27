@@ -272,7 +272,9 @@ administrators can open. It can read the CPU temperature.
 
 **The app window** is optional. Closing it exits the app; the daemon keeps
 applying your saved settings. Minimizing it sends it to the notification area,
-and clicking the tray icon brings it back.
+and clicking the tray icon brings it back. Under Settings, **Run at startup**
+opens the app when you sign in, and **Start minimized** opens it hidden in the
+notification area.
 
 ## Cooling safety
 
