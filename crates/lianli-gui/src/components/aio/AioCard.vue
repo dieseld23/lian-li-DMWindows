@@ -228,11 +228,9 @@ function setColor(key: "str_color" | "val_color" | "unit_color", v: any) {
   config.markDirty();
 }
 
-const mac = computed(() =>
-  props.device.device_id.startsWith("wireless:")
-    ? props.device.device_id.slice("wireless:".length)
-    : props.device.device_id,
-);
+const isWireless = computed(() => props.device.device_id.startsWith("wireless:"));
+
+const mac = computed(() => (isWireless.value ? props.device.device_id.slice("wireless:".length) : props.device.device_id));
 </script>
 
 <template>
@@ -407,7 +405,8 @@ const mac = computed(() =>
       </div>
     </section>
 
-    <section class="card panel">
+    <!-- The daemon sends these settings to wireless coolers only. A wired cooler's screen is set up on the LCD page. -->
+    <section v-if="isWireless" class="card panel">
       <h2 class="section-title">{{ t("devices.aio.screenSection") }}</h2>
 
       <div class="group">
