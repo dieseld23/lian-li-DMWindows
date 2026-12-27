@@ -3,10 +3,10 @@ import { computed, ref } from "vue";
 import { invoke } from "@/utils/backendText";
 import { boundedFetch } from "@/utils/boundedFetch";
 import { readStoredJson, writeStoredJson } from "@/utils/storedPreference";
-import { PROJECT_REPO } from "@/utils/project";
+import { RELEASE_REPO } from "@/utils/project";
 
-export const RELEASES_URL = `https://github.com/${PROJECT_REPO}/releases`;
-const LATEST_RELEASE_API = `https://api.github.com/repos/${PROJECT_REPO}/releases/latest`;
+export const RELEASES_URL = `https://github.com/${RELEASE_REPO}/releases`;
+const LATEST_RELEASE_API = `https://api.github.com/repos/${RELEASE_REPO}/releases/latest`;
 const ENABLED_KEY = "lianli-linux.updateCheck";
 const CACHE_KEY = "lianli-linux.updateCache";
 const DISMISSED_KEY = "lianli-linux.updateDismissed";
@@ -27,14 +27,22 @@ function normalizeVersion(value: string): string | null {
   return parseVersion(value)?.join(".") ?? null;
 }
 
+/** The running app may be a pre-release such as 0.1.0-alpha. A release offered as an update never is. */
+function parseRunning(value: string): { numbers: number[]; prerelease: boolean } | null {
+  const match = /^(v?\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?$/.exec(value);
+  const numbers = match ? parseVersion(match[1]) : null;
+  return numbers ? { numbers, prerelease: Boolean(match?.[2]) } : null;
+}
+
 export function isNewer(candidate: string, current: string): boolean {
   const next = parseVersion(candidate);
-  const running = parseVersion(current);
+  const running = parseRunning(current);
   if (!next || !running) return false;
   for (let i = 0; i < 3; i++) {
-    if (next[i] !== running[i]) return next[i] > running[i];
+    if (next[i] !== running.numbers[i]) return next[i] > running.numbers[i];
   }
-  return false;
+  // The release with the same numbers replaces its own pre-release.
+  return running.prerelease;
 }
 
 function readCache(): CachedRelease | null {
