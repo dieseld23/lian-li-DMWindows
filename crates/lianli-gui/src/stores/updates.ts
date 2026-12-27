@@ -20,31 +20,27 @@ interface CachedRelease {
   repo: string;
 }
 
+const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
+
+/** The numbers of a version. A suffix such as the -Win of 1.4.1-Win names the edition and is not compared. */
 export function parseVersion(value: string): number[] | null {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(value);
-  return match ? match.slice(1).map(Number) : null;
+  const match = VERSION.exec(value);
+  return match ? match.slice(1, 4).map(Number) : null;
 }
 
+// Keeps the suffix, because the release's tag and its page carry it.
 function normalizeVersion(value: string): string | null {
-  return parseVersion(value)?.join(".") ?? null;
-}
-
-/** The running app may be a pre-release such as 0.1.0-alpha. A release offered as an update never is. */
-function parseRunning(value: string): { numbers: number[]; prerelease: boolean } | null {
-  const match = /^(v?\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?$/.exec(value);
-  const numbers = match ? parseVersion(match[1]) : null;
-  return numbers ? { numbers, prerelease: Boolean(match?.[2]) } : null;
+  return VERSION.test(value) ? value.replace(/^v/, "") : null;
 }
 
 export function isNewer(candidate: string, current: string): boolean {
   const next = parseVersion(candidate);
-  const running = parseRunning(current);
+  const running = parseVersion(current);
   if (!next || !running) return false;
   for (let i = 0; i < 3; i++) {
-    if (next[i] !== running.numbers[i]) return next[i] > running.numbers[i];
+    if (next[i] !== running[i]) return next[i] > running[i];
   }
-  // The release with the same numbers replaces its own pre-release.
-  return running.prerelease;
+  return false;
 }
 
 function readCache(): CachedRelease | null {
