@@ -567,3 +567,40 @@ tests passed.
 
 Not checked: the export dialog itself in a running Windows app (preview,
 redaction and saving), and the new wording on screen.
+
+## Pump curve and per-group temperature (2026-12-27)
+
+A pump no longer picks from the fan curves. Each pump keeps one curve of its
+own in its AIO settings (`pump_curve`, with its own temperature sensor), and
+`pump_speed` holds the reserved value `__pump_curve__` while the pump follows
+it. The two kinds of curve mean different things: a fan curve's percent is a
+duty, while a pump curve's percent spans the pump's speed range.
+
+Each fan group can also carry a temperature sensor of its own
+(`temp_source` on the group, `fan_temp_source` for an AIO's fans). When set,
+the group's curves read that sensor in place of each curve's own. Without it
+nothing changes.
+
+Old settings: on load, and when an older app saves, a pump that names a fan
+curve gets a copy of that curve and its sensor as its own. A pump that names
+a curve which no longer exists is left alone and keeps running at full
+speed. The fan curve list and the fan assignments are not touched.
+
+Telemetry gained `channel_temperatures`: the reading last used by each pump
+on its own curve and by each group with its own sensor. A lost reading still
+sends that pump or group to full speed after five seconds.
+
+Checked: shared and daemon tests, Clippy and formatting; the saved settings
+of the development PC run through the load step (the pump received its copy
+of the curve it followed, the rest was unchanged); the AIO and Fans pages in
+a browser against recorded data from the running service, including the
+saved payload.
+
+Linux check in WSL on this change: formatting and Clippy clean, 1,750 tests
+passed. One earlier run stopped on
+`removal_rechecks_authorization_and_contents_before_deleting_partial_install`
+in the template catalog code. That test fails when it runs alone, with or
+without this change (8 of 8 runs without it), and passes inside the full
+suite, so it depends on timing and is not caused by this change.
+
+Not checked: on hardware or in the installed app.
