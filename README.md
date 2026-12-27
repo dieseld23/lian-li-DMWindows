@@ -9,7 +9,7 @@
   Fan speed control, RGB/LED effects, LCD streaming, and sensor gauges for Lian Li devices, without L-Connect.
 </p>
 
-> **Status: alpha.** The first Windows release, 0.1.0-alpha, is on the
+> **Status: alpha.** Windows releases are on the
 > [Releases page](https://github.com/dieseld23/lian-li-DMWindows/releases).
 > This is the same app as
 > [sgtaziz/lian-li-linux](https://github.com/sgtaziz/lian-li-linux), ported to
@@ -169,14 +169,14 @@ them to WinUSB or its HID driver.
 
 ## Installing
 
-Download `LianLiDM-Setup-0.1.0-alpha.exe` from the
+Download the setup file, `LianLiDM-Setup-<version>.exe`, from the
 [Releases page](https://github.com/dieseld23/lian-li-DMWindows/releases) and
 run it. It needs administrator rights.
 
 - **It is not code signed.** Windows SmartScreen shows "Windows protected your
   PC". Choose **More info**, then **Run anyway**. Each release lists the
   file's SHA-256, which you can compare with
-  `Get-FileHash .\LianLiDM-Setup-0.1.0-alpha.exe` in PowerShell.
+  `Get-FileHash` followed by the file's name in PowerShell.
 - **What it installs.** The daemon, the app and FFmpeg go to
   `C:\Program Files\Lian Li DM`. The daemon is registered as the
   `LianLIDMDaemon` service, which starts with Windows. The app gets a Start
@@ -191,8 +191,9 @@ run it. It needs administrator rights.
   Remove it from Windows' installed apps; it asks whether to keep your
   settings.
 
-The port has its own version numbers, starting at 0.1.0-alpha. It is based on
-version 1.4.0 of the original app.
+Version numbers follow the original app, with `-Win` added: 1.4.1-Win is this
+port built on version 1.4.1 of the original. The first release was numbered
+0.1.0-alpha, before this scheme.
 
 ## Building
 

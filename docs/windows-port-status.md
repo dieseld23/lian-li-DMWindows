@@ -664,3 +664,23 @@ which the 0.1.0-alpha app then offered as an update.
 Not checked: a fan group or the AIO's fans on a sensor of their own, a lost
 sensor on the pump's curve, and editing the pump's curve in the installed
 app.
+
+## Version 1.4.1-Win and the upstream merge (2026-12-27)
+
+The original project's 1.4.1 was merged: its fix that reads leftover replies
+from a USB fan screen when the screen is opened and when it recovers
+(`winusb/lcd/core.rs`), and its version bump. The only conflict was the
+version number.
+
+The version scheme changed at the owner's request. The workspace version is
+now the original app's version with `-Win` added, `1.4.1-Win`, instead of
+the port's own numbers. Releases are tagged the same way, `v1.4.1-Win`. The
+update check compares the numbers only and keeps the suffix, so the notice
+and its link name the release as tagged. The published `v0.1.0-alpha`
+pre-release keeps its name.
+
+An app and a daemon with different version text refuse changes from each
+other, so a PC running the 0.1.0-alpha build needs both replaced together,
+which the setup program does.
+
+`packaging/debian/build.sh` still accepts only a plain `X.Y.Z` version.
