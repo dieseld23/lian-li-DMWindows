@@ -73,8 +73,16 @@ Windows yet.
 
 ## What works on Windows
 
-Tested on one machine: Ryzen 7 9800X3D, RTX 5080, Windows 11, with the wireless
-TX/RX dongles, three UNI FAN TL wireless groups and a HydroShift LCD AIO.
+Tested on one machine: Ryzen 7 9800X3D, RTX 5080, Windows 11. This hardware
+is confirmed working on it:
+
+| Hardware | Connection | Working |
+|---|---|---|
+| HydroShift LCD AIO | Wired USB | Pump and fan speed, pump curve, screen, lighting |
+| UNI FAN TL Wireless, two groups | Wireless TX/RX dongles | Fan speed, fan curves, lighting |
+| UNI FAN TL Wireless LCD, one group of three | Wireless TX/RX dongles, screens on USB | Fan speed, fan curves, screens, lighting |
+
+The state of each feature:
 
 | Area | State |
 |---|---|
@@ -92,7 +100,7 @@ TX/RX dongles, three UNI FAN TL wireless groups and a HydroShift LCD AIO.
 | Intel CPU temperature | Added in 1.4.1-Win. Not yet tested on Intel hardware |
 | LCD images, video and sensor gauges | Reported working. Custom templates are not yet tested |
 | LCD pixel cleaner | Runs on the HydroShift LCD AIO |
-| Lighting effects | Not yet tested |
+| Lighting effects | Reported working on the hardware above. Not every effect was tried |
 | Running as a Windows service | Works. Starting at boot is configured but not yet confirmed after a restart |
 | Setup program | In [Releases](https://github.com/dieseld23/lian-li-DMWindows/releases). Installing, updating in place and uninstalling were tested in Windows Sandbox, without devices attached |
 | Motherboard fan-header sync | Not available yet |
@@ -116,7 +124,7 @@ has not been tried here.
 | UNI FAN TL Controller | 4 ports | Yes | - | - | Not yet |
 | UNI FAN TL LCD | 4 ports | Yes | 400x400 | - | Not yet |
 | Galahad II Trinity AIO | Yes | Yes | - | Yes | Not yet |
-| HydroShift LCD AIO | Yes | Yes | 480x480 | Yes | Detected, speeds read |
+| HydroShift LCD AIO | Yes | Yes | 480x480 | Yes | Works |
 | Galahad II LCD / Vision AIO | Yes | Yes | 480x480 | Yes | Not yet |
 | Strimer Plus (wired) | - | Yes | - | - | Not yet |
 
@@ -124,7 +132,7 @@ has not been tried here.
 
 | Device | Fan Control | RGB | LCD | Pump | Tested on Windows |
 |--------|:-----------:|:---:|:---:|:----:|:-----------------:|
-| UNI FAN TL V2 (LCD / LED) | Yes | Yes | 400x400 | - | Fan speed only |
+| UNI FAN TL V2 (LCD / LED) | Yes | Yes | 400x400 | - | Works, both TL Wireless and TL Wireless LCD |
 | UNI FAN SL V3 (LCD / LED) | Yes | Yes | 400x400 | - | Not yet |
 | UNI FAN SL-INF | Yes | Yes | - | - | Not yet |
 | UNI FAN CL / RL120 | Yes | Yes | - | - | Not yet |

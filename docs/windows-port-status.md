@@ -737,3 +737,11 @@ icon has not appeared. Uninstalling removes the startup entry.
 Checked: the app's tests on Windows and in WSL; in Windows Sandbox, a normal
 start, a hidden start that stayed hidden, reopening by a second launch, and
 the uninstaller's cleanup. Not checked: the two switches in a running app.
+
+## Hardware reported working (2026-12-28)
+
+The user reported that the HydroShift LCD AIO, the UNI FAN TL Wireless
+groups and the UNI FAN TL Wireless LCD group all work with the port. The
+README now lists them as confirmed hardware and marks their rows in the
+device tables as working. Lighting is counted from that report and from the
+effects saved for those devices; which effects were tried was not recorded.
