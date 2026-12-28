@@ -631,13 +631,13 @@ mod tests {
         fs::create_dir(root.path().join("profiles")).unwrap();
         fs::write(
             root.path().join("profiles/Inactive.json"),
-            br#"{"name":"Inactive","device_id":"offline","lcds":[{"index":0,"type":"color"}]}"#,
+            br#"{"name":"Inactive","device_id":"offline","lcds":[{"index":0,"type":"sensor"}]}"#,
         )
         .unwrap();
         let snapshot = StateSnapshot::read(&config, root.path()).unwrap();
         assert_eq!(snapshot.summary.issue_count, 1);
         assert!(snapshot.summary.issues[0].contains("Inactive.json"));
-        assert!(snapshot.summary.issues[0].contains("rgb"));
+        assert!(snapshot.summary.issues[0].contains("'sensor' section"));
         assert!(snapshot
             .prepare_media(
                 root.path(),
