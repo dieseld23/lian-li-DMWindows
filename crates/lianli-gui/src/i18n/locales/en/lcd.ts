@@ -248,6 +248,7 @@ export default {
     guide: "File access guide",
     viewDetails: "View details",
     needsAccess: "The {mode} daemon (UID {uid}) needs access to these files and their parent folders.",
+    needsAccessWindows: "The Lian Li DM service needs access to these files and their parent folders.",
     modes: {
       user: "user",
       system: "system",

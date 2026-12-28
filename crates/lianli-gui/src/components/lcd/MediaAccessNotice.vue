@@ -34,7 +34,12 @@ const supported = computed(() => daemon.connected && daemon.info?.capabilities.i
 const hasSelection = computed(() => props.lcds.length > 0 || props.templates.length > 0);
 // Linux keeps the notice when all is well because it also holds the managed-copies button.
 const visible = computed(() => hasSelection.value && (!IS_WINDOWS || troubled.value));
-const selection = computed(() => JSON.stringify({ lcds: props.lcds, templates: props.templates }));
+// A screen still being set up has nothing to check yet. Saving reports what it lacks.
+function configured(lcd: LcdConfig): boolean {
+  if (lcd.type === "custom") return !!lcd.template_id;
+  return !["image", "video", "gif"].includes(lcd.type) || !!lcd.path;
+}
+const selection = computed(() => JSON.stringify({ lcds: props.lcds.filter(configured), templates: props.templates }));
 const summary = computed(() => {
   if (checking.value) return t("lcd.mediaAccess.checking");
   if (error.value) return t("lcd.mediaAccess.checkFailed");
@@ -117,7 +122,8 @@ onUnmounted(() => {
       <summary>{{ t("lcd.mediaAccess.viewDetails") }}</summary>
       <p v-if="error">{{ error }}</p>
       <template v-if="report?.failed">
-        <p>{{ t("lcd.mediaAccess.needsAccess", { mode: daemon.info ? t(DAEMON_MODE_LABELS[daemon.info.mode]) : "", uid: report.uid }) }}</p>
+        <p v-if="IS_WINDOWS">{{ t("lcd.mediaAccess.needsAccessWindows") }}</p>
+        <p v-else>{{ t("lcd.mediaAccess.needsAccess", { mode: daemon.info ? t(DAEMON_MODE_LABELS[daemon.info.mode]) : "", uid: report.uid }) }}</p>
         <ul>
           <li v-for="(issue, index) in report.issues" :key="index">
             <strong>{{ backendText(issue.owner, issue.owner_ui) }}</strong><span v-if="issue.path"> — {{ issue.path }}</span>: {{ backendText(issue.error, issue.error_ui) }}

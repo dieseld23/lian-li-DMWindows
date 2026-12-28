@@ -252,6 +252,7 @@ const messages: typeof en = {
     guide: "Guía de acceso a archivos",
     viewDetails: "Ver detalles",
     needsAccess: "El daemon en modo {mode} (UID {uid}) necesita acceso a estos archivos y a sus carpetas superiores.",
+    needsAccessWindows: "El servicio de Lian Li DM necesita acceso a estos archivos y a sus carpetas superiores.",
     modes: {
       user: "usuario",
       system: "sistema",

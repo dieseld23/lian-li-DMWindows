@@ -250,6 +250,7 @@ const messages: typeof en = {
     guide: "文件访问指南",
     viewDetails: "查看详情",
     needsAccess: "{mode}守护进程（UID {uid}）需要访问这些文件及其上级文件夹。",
+    needsAccessWindows: "Lian Li DM 服务需要访问这些文件及其上级文件夹。",
     modes: {
       user: "用户",
       system: "系统",
