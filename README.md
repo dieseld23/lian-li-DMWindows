@@ -98,7 +98,7 @@ The state of each feature:
 | Motherboard temperatures | Work on the MSI MAG X870E Tomahawk WiFi. Other boards are read only after you turn on a setting; see [docs/windows-sensors.md](docs/windows-sensors.md) |
 | Drive temperatures | Listed for NVMe drives |
 | Intel CPU temperature | Added in 1.4.1-Win. Not yet tested on Intel hardware |
-| LCD images, video and sensor gauges | Reported working. Custom templates are not yet tested |
+| LCD images, video and sensor gauges | Reported working on the HydroShift LCD AIO screen and the TL Wireless LCD fan screens. Custom templates are not yet tested |
 | LCD pixel cleaner | Runs on the HydroShift LCD AIO |
 | Lighting effects | Reported working on the hardware above. Not every effect was tried |
 | Running as a Windows service | Works. Starting at boot is configured but not yet confirmed after a restart |

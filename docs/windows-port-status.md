@@ -745,3 +745,4 @@ groups and the UNI FAN TL Wireless LCD group all work with the port. The
 README now lists them as confirmed hardware and marks their rows in the
 device tables as working. Lighting is counted from that report and from the
 effects saved for those devices; which effects were tried was not recorded.
+The user also confirmed that the TL Wireless LCD fan screens work.
