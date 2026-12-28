@@ -111,10 +111,7 @@ pub fn prepare_media_asset(
             })
         }
         MediaType::Color => {
-            let rgb = cfg.rgb.ok_or(MediaError::InvalidConfig(
-                "color entry requires an 'rgb' field".into(),
-            ))?;
-            let frame = image::build_color_frame(rgb, screen);
+            let frame = image::build_color_frame(cfg.solid_color(), screen);
             Ok(MediaAssetKind::Static {
                 frame: Retained::frame(frame)?,
             })

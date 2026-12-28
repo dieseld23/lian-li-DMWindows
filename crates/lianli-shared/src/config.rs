@@ -128,6 +128,12 @@ impl LcdConfig {
         Ok(())
     }
 
+    /// What a solid color screen shows. The app shows black until a color is
+    /// chosen, so a missing one means that.
+    pub fn solid_color(&self) -> [u8; 3] {
+        self.rgb.unwrap_or([0, 0, 0])
+    }
+
     pub fn validate_settings(&self) -> Result<()> {
         if self.index.is_none() && self.serial.is_none() {
             bail!("device config requires either 'index' or 'serial' field");
@@ -141,11 +147,7 @@ impl LcdConfig {
                     .as_ref()
                     .ok_or_else(|| anyhow::anyhow!("LCD[{device_id}] requires a media path"))?;
             }
-            MediaType::Color => {
-                if self.rgb.is_none() {
-                    bail!("LCD[{device_id}] color entry requires an 'rgb' field");
-                }
-            }
+            MediaType::Color => {}
             MediaType::Sensor => {
                 let descriptor = self.sensor.as_ref().ok_or_else(|| {
                     anyhow::anyhow!(
@@ -784,6 +786,15 @@ mod tests {
         }
         config.fps = Some(30.0);
         assert!(config.validate_settings().is_ok());
+    }
+
+    #[test]
+    fn a_solid_color_nobody_chose_is_the_black_the_app_shows() {
+        let saved = r#"{"lcds": [{"serial": "hid:1", "type": "color"}]}"#;
+        let (config, warnings) = load_from(saved);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(config.lcds[0].validate_settings().is_ok());
+        assert_eq!(config.lcds[0].solid_color(), [0, 0, 0]);
     }
 
     #[test]

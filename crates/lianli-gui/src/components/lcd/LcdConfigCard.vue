@@ -128,6 +128,7 @@ function onMediaType(v: MediaChoice) {
   delete props.entry.theme3d;
   props.entry.type = v;
   if (v === "sensor") ensureSensor();
+  if (v === "color") props.entry.rgb ??= [0, 0, 0];
   config.markDirty();
 }
 
