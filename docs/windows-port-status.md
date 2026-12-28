@@ -766,8 +766,12 @@ Cooler, Traffic). Every template scales to either screen.
   the editor uses. After that it is an ordinary template: it can be edited,
   duplicated or deleted. A reading with no sensor on the machine stays
   unset, and the card says so.
-- Clocks are 24-hour. Watch and Chrono redraw once a second for the second
-  hand.
+- Clocks are 12-hour with an AM/PM mark and dates put the month first. The
+  gallery has a 12-hour or 24-hour choice and five date formats, kept for
+  the next visit. They change the previews and what Add saves; a template
+  that was already added offers **Update clock**, which changes only its
+  clock and date text.
+- Watch and Chrono redraw once a second for the second hand.
 - The daemon is unchanged. Linux keeps the online catalog.
 
 The LCD page's file-access row is hidden on Windows unless a file has a
@@ -780,8 +784,10 @@ tests, Clippy and formatting on Windows and in WSL; the app's type and
 translation checks; the installed daemon matched all nine reading
 kinds and the pump on the test machine and drew all 15 templates with live
 readings; the gallery page in a browser with a stand-in for the app's
-backend, including adding, an already added template, a refused save and a
-missing sensor.
+backend, including adding, an already added template, a refused save, a
+missing sensor, both time choices, a date choice and Update clock; the
+three clock templates drawn by the daemon in all ten time and date
+combinations.
 
 Not checked: the gallery in the real app window, a template on a real
 screen, the hidden file-access row in a running app, and the Spanish and
