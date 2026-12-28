@@ -1,0 +1,204 @@
+{
+  "id": "dm-chrono",
+  "name": "Chrono",
+  "base_width": 480,
+  "base_height": 480,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [6, 6, 8, 255]
+  },
+  "widgets": [
+    {
+      "id": "arc-cpu",
+      "x": 240,
+      "y": 240,
+      "width": 464,
+      "height": 464,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "start_angle": 120,
+        "sweep_angle": 120,
+        "inner_radius_pct": 0.93,
+        "background_color": [36, 28, 22, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [255, 132, 44],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 10,
+        "value_corner_radius": 10,
+        "gradient": false
+      }
+    },
+    {
+      "id": "arc-gpu",
+      "x": 240,
+      "y": 240,
+      "width": 464,
+      "height": 464,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "start_angle": 300,
+        "sweep_angle": 120,
+        "inner_radius_pct": 0.93,
+        "background_color": [22, 34, 26, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [80, 220, 120],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 10,
+        "value_corner_radius": 10,
+        "gradient": false
+      }
+    },
+    {
+      "id": "clock",
+      "x": 240,
+      "y": 240,
+      "width": 344,
+      "height": 344,
+      "kind": {
+        "type": "clock_analog",
+        "face_color": [18, 18, 24, 255],
+        "tick_color": [240, 240, 244, 255],
+        "minor_tick_color": [90, 92, 104, 255],
+        "hour_hand_color": [240, 240, 244, 255],
+        "minute_hand_color": [240, 240, 244, 255],
+        "second_hand_color": [0, 200, 255, 255],
+        "hub_color": [0, 200, 255, 255],
+        "show_seconds": true,
+        "show_hour_ticks": true,
+        "show_minor_ticks": true,
+        "show_numbers": false,
+        "hour_hand_width": 9,
+        "minute_hand_width": 6,
+        "second_hand_width": 2,
+        "hub_radius": 8
+      }
+    },
+    {
+      "id": "date",
+      "x": 240,
+      "y": 24,
+      "width": 200,
+      "height": 30,
+      "kind": {
+        "type": "clock_digital",
+        "format": "%a %d",
+        "font": {
+          "path": null
+        },
+        "font_size": 24,
+        "color": [150, 152, 164, 255],
+        "align": "center",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "label-cpu",
+      "x": 146,
+      "y": 440,
+      "width": 60,
+      "height": 26,
+      "kind": {
+        "type": "label",
+        "text": "CPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 18,
+        "color": [150, 152, 164, 255],
+        "align": "right",
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "value-cpu",
+      "x": 204,
+      "y": 438,
+      "width": 50,
+      "height": 34,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [255, 132, 44, 255],
+        "align": "left",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "value-gpu",
+      "x": 276,
+      "y": 438,
+      "width": 50,
+      "height": 34,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [80, 220, 120, 255],
+        "align": "right",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-gpu",
+      "x": 336,
+      "y": 440,
+      "width": 60,
+      "height": 26,
+      "kind": {
+        "type": "label",
+        "text": "GPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 18,
+        "color": [150, 152, 164, 255],
+        "align": "left",
+        "letter_spacing": 0
+      }
+    }
+  ]
+}

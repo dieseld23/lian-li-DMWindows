@@ -1,0 +1,122 @@
+{
+  "id": "dm-ring",
+  "name": "Ring",
+  "base_width": 400,
+  "base_height": 400,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [8, 10, 18, 255]
+  },
+  "widgets": [
+    {
+      "id": "ring",
+      "x": 200,
+      "y": 200,
+      "width": 364,
+      "height": 364,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "start_angle": 135,
+        "sweep_angle": 270,
+        "inner_radius_pct": 0.84,
+        "background_color": [26, 30, 46, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [255, 255, 255],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 24,
+        "value_corner_radius": 24,
+        "gradient": true,
+        "gradient_stops": [
+          {
+            "position": 0,
+            "color": [45, 110, 255],
+            "alpha": 255
+          },
+          {
+            "position": 50,
+            "color": [170, 80, 255],
+            "alpha": 255
+          },
+          {
+            "position": 100,
+            "color": [255, 80, 160],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "title",
+      "x": 200,
+      "y": 96,
+      "width": 200,
+      "height": 40,
+      "kind": {
+        "type": "label",
+        "text": "CPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 30,
+        "color": [140, 150, 185, 255],
+        "align": "center",
+        "letter_spacing": 6
+      }
+    },
+    {
+      "id": "value",
+      "x": 200,
+      "y": 190,
+      "width": 280,
+      "height": 170,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "",
+        "font": {
+          "path": null
+        },
+        "font_size": 160,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "unit",
+      "x": 200,
+      "y": 292,
+      "width": 120,
+      "height": 44,
+      "kind": {
+        "type": "label",
+        "text": "°C",
+        "font": {
+          "path": null
+        },
+        "font_size": 36,
+        "color": [140, 150, 185, 255],
+        "align": "center",
+        "letter_spacing": 0
+      }
+    }
+  ]
+}

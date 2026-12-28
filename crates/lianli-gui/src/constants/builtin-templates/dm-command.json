@@ -1,0 +1,497 @@
+{
+  "id": "dm-command",
+  "name": "Command Center",
+  "base_width": 480,
+  "base_height": 480,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [8, 12, 20, 255]
+  },
+  "widgets": [
+    {
+      "id": "time",
+      "x": 150,
+      "y": 66,
+      "width": 252,
+      "height": 96,
+      "kind": {
+        "type": "clock_digital",
+        "format": "%H:%M",
+        "font": {
+          "path": null
+        },
+        "font_size": 92,
+        "color": [240, 246, 255, 255],
+        "align": "left"
+      }
+    },
+    {
+      "id": "weekday",
+      "x": 346,
+      "y": 46,
+      "width": 220,
+      "height": 34,
+      "kind": {
+        "type": "clock_digital",
+        "format": "%A",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [0, 200, 255, 255],
+        "align": "right"
+      }
+    },
+    {
+      "id": "date",
+      "x": 346,
+      "y": 86,
+      "width": 220,
+      "height": 32,
+      "kind": {
+        "type": "clock_digital",
+        "format": "%d %B",
+        "font": {
+          "path": null
+        },
+        "font_size": 24,
+        "color": [132, 146, 170, 255],
+        "align": "right"
+      }
+    },
+    {
+      "id": "rule-top",
+      "x": 240,
+      "y": 126,
+      "width": 432,
+      "height": 2,
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "constant",
+          "value": 0
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [30, 44, 64, 255],
+        "corner_radius": 0,
+        "ranges": [
+          {
+            "max": null,
+            "color": [0, 0, 0],
+            "alpha": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "label-cpu",
+      "x": 62,
+      "y": 168,
+      "width": 76,
+      "height": 34,
+      "kind": {
+        "type": "label",
+        "text": "CPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [0, 200, 255, 255],
+        "align": "left",
+        "letter_spacing": 2
+      }
+    },
+    {
+      "id": "temp-cpu",
+      "x": 146,
+      "y": 168,
+      "width": 84,
+      "height": 34,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [240, 246, 255, 255],
+        "align": "left",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "bar-cpu",
+      "x": 284,
+      "y": 168,
+      "width": 180,
+      "height": 16,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [24, 36, 54, 255],
+        "corner_radius": 8,
+        "ranges": [
+          {
+            "max": null,
+            "color": [0, 200, 255],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "load-cpu",
+      "x": 420,
+      "y": 168,
+      "width": 72,
+      "height": 34,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [240, 246, 255, 255],
+        "align": "right",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-gpu",
+      "x": 62,
+      "y": 232,
+      "width": 76,
+      "height": 34,
+      "kind": {
+        "type": "label",
+        "text": "GPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [0, 200, 255, 255],
+        "align": "left",
+        "letter_spacing": 2
+      }
+    },
+    {
+      "id": "temp-gpu",
+      "x": 146,
+      "y": 232,
+      "width": 84,
+      "height": 34,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [240, 246, 255, 255],
+        "align": "left",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "bar-gpu",
+      "x": 284,
+      "y": 232,
+      "width": 180,
+      "height": 16,
+      "sensor_category": "gpu_usage",
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [24, 36, 54, 255],
+        "corner_radius": 8,
+        "ranges": [
+          {
+            "max": null,
+            "color": [0, 200, 255],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "load-gpu",
+      "x": 420,
+      "y": 232,
+      "width": 72,
+      "height": 34,
+      "sensor_category": "gpu_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [240, 246, 255, 255],
+        "align": "right",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-ram",
+      "x": 62,
+      "y": 296,
+      "width": 76,
+      "height": 34,
+      "kind": {
+        "type": "label",
+        "text": "RAM",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [0, 200, 255, 255],
+        "align": "left",
+        "letter_spacing": 2
+      }
+    },
+    {
+      "id": "bar-ram",
+      "x": 284,
+      "y": 296,
+      "width": 180,
+      "height": 16,
+      "sensor_category": "mem_usage",
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [24, 36, 54, 255],
+        "corner_radius": 8,
+        "ranges": [
+          {
+            "max": null,
+            "color": [0, 200, 255],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "load-ram",
+      "x": 420,
+      "y": 296,
+      "width": 72,
+      "height": 34,
+      "sensor_category": "mem_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [240, 246, 255, 255],
+        "align": "right",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "rule-bottom",
+      "x": 240,
+      "y": 340,
+      "width": 432,
+      "height": 2,
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "constant",
+          "value": 0
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [30, 44, 64, 255],
+        "corner_radius": 0,
+        "ranges": [
+          {
+            "max": null,
+            "color": [0, 0, 0],
+            "alpha": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "label-down",
+      "x": 132,
+      "y": 374,
+      "width": 200,
+      "height": 26,
+      "kind": {
+        "type": "label",
+        "text": "DOWN",
+        "font": {
+          "path": null
+        },
+        "font_size": 20,
+        "color": [132, 146, 170, 255],
+        "align": "center",
+        "letter_spacing": 4
+      }
+    },
+    {
+      "id": "value-down",
+      "x": 132,
+      "y": 420,
+      "width": 216,
+      "height": 50,
+      "sensor_category": "network_rx",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.1}",
+        "unit": "",
+        "font": {
+          "path": null
+        },
+        "font_size": 40,
+        "color": [240, 246, 255, 255],
+        "align": "center",
+        "value_min": 0,
+        "value_max": 1000,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "unit-down",
+      "x": 132,
+      "y": 458,
+      "width": 200,
+      "height": 22,
+      "kind": {
+        "type": "label",
+        "text": "MB/s",
+        "font": {
+          "path": null
+        },
+        "font_size": 18,
+        "color": [132, 146, 170, 255],
+        "align": "center",
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-up",
+      "x": 348,
+      "y": 374,
+      "width": 200,
+      "height": 26,
+      "kind": {
+        "type": "label",
+        "text": "UP",
+        "font": {
+          "path": null
+        },
+        "font_size": 20,
+        "color": [132, 146, 170, 255],
+        "align": "center",
+        "letter_spacing": 4
+      }
+    },
+    {
+      "id": "value-up",
+      "x": 348,
+      "y": 420,
+      "width": 216,
+      "height": 50,
+      "sensor_category": "network_tx",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.1}",
+        "unit": "",
+        "font": {
+          "path": null
+        },
+        "font_size": 40,
+        "color": [240, 246, 255, 255],
+        "align": "center",
+        "value_min": 0,
+        "value_max": 1000,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "unit-up",
+      "x": 348,
+      "y": 458,
+      "width": 200,
+      "height": 22,
+      "kind": {
+        "type": "label",
+        "text": "MB/s",
+        "font": {
+          "path": null
+        },
+        "font_size": 18,
+        "color": [132, 146, 170, 255],
+        "align": "center",
+        "letter_spacing": 0
+      }
+    }
+  ]
+}

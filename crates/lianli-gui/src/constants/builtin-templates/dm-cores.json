@@ -1,0 +1,205 @@
+{
+  "id": "dm-cores",
+  "name": "Cores",
+  "base_width": 480,
+  "base_height": 480,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [14, 12, 10, 255]
+  },
+  "widgets": [
+    {
+      "id": "ring-load",
+      "x": 112,
+      "y": 112,
+      "width": 176,
+      "height": 176,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "start_angle": 135,
+        "sweep_angle": 270,
+        "inner_radius_pct": 0.82,
+        "background_color": [44, 34, 26, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [255, 140, 40],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 14,
+        "value_corner_radius": 14,
+        "gradient": false
+      }
+    },
+    {
+      "id": "value-load",
+      "x": 112,
+      "y": 108,
+      "width": 140,
+      "height": 60,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 52,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "value-temp",
+      "x": 336,
+      "y": 92,
+      "width": 260,
+      "height": 120,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 112,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [
+          {
+            "max": 50,
+            "color": [60, 210, 120],
+            "alpha": 255
+          },
+          {
+            "max": 75,
+            "color": [255, 176, 0],
+            "alpha": 255
+          },
+          {
+            "max": null,
+            "color": [255, 70, 60],
+            "alpha": 255
+          }
+        ],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-temp",
+      "x": 336,
+      "y": 170,
+      "width": 260,
+      "height": 28,
+      "kind": {
+        "type": "label",
+        "text": "CPU TEMP",
+        "font": {
+          "path": null
+        },
+        "font_size": 22,
+        "color": [150, 140, 130, 255],
+        "align": "center",
+        "letter_spacing": 4
+      }
+    },
+    {
+      "id": "history",
+      "x": 240,
+      "y": 262,
+      "width": 432,
+      "height": 92,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "sparkline",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "auto_range": false,
+        "history_length": 60,
+        "line_width": 3,
+        "line_color": [255, 140, 40, 255],
+        "fill_color": [255, 140, 40, 50],
+        "background_color": [26, 22, 18, 255],
+        "smooth": true,
+        "padding": 6,
+        "show_gridlines": false,
+        "gridlines_horizontal": 3,
+        "gridline_color": [0, 0, 0, 0],
+        "corner_radius": 10
+      }
+    },
+    {
+      "id": "label-cores",
+      "x": 84,
+      "y": 330,
+      "width": 120,
+      "height": 24,
+      "kind": {
+        "type": "label",
+        "text": "CORES",
+        "font": {
+          "path": null
+        },
+        "font_size": 18,
+        "color": [150, 140, 130, 255],
+        "align": "left",
+        "letter_spacing": 4
+      }
+    },
+    {
+      "id": "cores",
+      "x": 240,
+      "y": 404,
+      "width": 432,
+      "height": 116,
+      "kind": {
+        "type": "core_bars",
+        "orientation": "horizontal",
+        "background_color": [0, 0, 0, 0],
+        "show_labels": false,
+        "ranges": [
+          {
+            "max": 60,
+            "color": [255, 140, 40],
+            "alpha": 255
+          },
+          {
+            "max": 85,
+            "color": [255, 196, 60],
+            "alpha": 255
+          },
+          {
+            "max": null,
+            "color": [255, 70, 60],
+            "alpha": 255
+          }
+        ]
+      }
+    }
+  ]
+}

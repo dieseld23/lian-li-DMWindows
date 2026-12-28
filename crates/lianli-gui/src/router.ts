@@ -1,6 +1,7 @@
 import { watch } from "vue";
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from "vue-router";
 import { useDaemonStore } from "@/stores/daemon";
+import { IS_WINDOWS } from "@/utils/platform";
 
 async function requireMotionDevice() {
   const daemon = useDaemonStore();
@@ -22,7 +23,12 @@ const routes: RouteRecordRaw[] = [
   { path: "/installation", name: "installation", component: () => import("@/views/InstallationPage.vue") },
   // Secondary windows (rendered without the app shell).
   { path: "/editor", name: "editor", component: () => import("@/views/EditorWindow.vue") },
-  { path: "/browser", name: "browser", component: () => import("@/views/BrowserWindow.vue") },
+  // The online catalog cannot install on Windows, so the same window offers the built-in set there.
+  {
+    path: "/browser",
+    name: "browser",
+    component: () => (IS_WINDOWS ? import("@/views/BuiltinTemplatesWindow.vue") : import("@/views/BrowserWindow.vue")),
+  },
 ];
 
 export const router = createRouter({

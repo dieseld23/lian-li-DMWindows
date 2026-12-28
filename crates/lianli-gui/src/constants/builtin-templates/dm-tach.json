@@ -1,0 +1,102 @@
+{
+  "id": "dm-tach",
+  "name": "Tach",
+  "base_width": 400,
+  "base_height": 400,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [12, 12, 14, 255]
+  },
+  "widgets": [
+    {
+      "id": "tach",
+      "x": 200,
+      "y": 205,
+      "width": 376,
+      "height": 376,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "speedometer",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "start_angle": 150,
+        "sweep_angle": 240,
+        "needle_color": [255, 60, 40, 255],
+        "tick_color": [240, 240, 240, 255],
+        "tick_count": 10,
+        "background_color": [44, 46, 54, 255],
+        "ranges": [
+          {
+            "max": 70,
+            "color": [225, 225, 232],
+            "alpha": 255
+          },
+          {
+            "max": 90,
+            "color": [255, 176, 0],
+            "alpha": 255
+          },
+          {
+            "max": null,
+            "color": [255, 50, 40],
+            "alpha": 255
+          }
+        ],
+        "show_gauge": true,
+        "show_needle": true,
+        "needle_width": 16,
+        "needle_length_pct": 0.97,
+        "needle_border_color": [120, 14, 10, 255],
+        "needle_border_width": 1
+      }
+    },
+    {
+      "id": "value",
+      "x": 200,
+      "y": 312,
+      "width": 220,
+      "height": 76,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 70,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "title",
+      "x": 200,
+      "y": 364,
+      "width": 240,
+      "height": 30,
+      "kind": {
+        "type": "label",
+        "text": "CPU LOAD",
+        "font": {
+          "path": null
+        },
+        "font_size": 22,
+        "color": [150, 152, 162, 255],
+        "align": "center",
+        "letter_spacing": 4
+      }
+    }
+  ]
+}

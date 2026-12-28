@@ -1,0 +1,309 @@
+{
+  "id": "dm-quad",
+  "name": "Quad",
+  "base_width": 480,
+  "base_height": 480,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [12, 14, 20, 255]
+  },
+  "widgets": [
+    {
+      "id": "ring-cpu-temp",
+      "x": 125,
+      "y": 108,
+      "width": 190,
+      "height": 190,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "start_angle": 135,
+        "sweep_angle": 270,
+        "inner_radius_pct": 0.82,
+        "background_color": [30, 34, 46, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [255, 124, 50],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 14,
+        "value_corner_radius": 14,
+        "gradient": false
+      }
+    },
+    {
+      "id": "value-cpu-temp",
+      "x": 125,
+      "y": 104,
+      "width": 150,
+      "height": 70,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 62,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-cpu-temp",
+      "x": 125,
+      "y": 220,
+      "width": 200,
+      "height": 28,
+      "kind": {
+        "type": "label",
+        "text": "CPU TEMP",
+        "font": {
+          "path": null
+        },
+        "font_size": 22,
+        "color": [255, 124, 50, 255],
+        "align": "center",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "ring-cpu-load",
+      "x": 355,
+      "y": 108,
+      "width": 190,
+      "height": 190,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "start_angle": 135,
+        "sweep_angle": 270,
+        "inner_radius_pct": 0.82,
+        "background_color": [30, 34, 46, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [70, 160, 255],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 14,
+        "value_corner_radius": 14,
+        "gradient": false
+      }
+    },
+    {
+      "id": "value-cpu-load",
+      "x": 355,
+      "y": 104,
+      "width": 150,
+      "height": 70,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 62,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-cpu-load",
+      "x": 355,
+      "y": 220,
+      "width": 200,
+      "height": 28,
+      "kind": {
+        "type": "label",
+        "text": "CPU LOAD",
+        "font": {
+          "path": null
+        },
+        "font_size": 22,
+        "color": [70, 160, 255, 255],
+        "align": "center",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "ring-gpu-temp",
+      "x": 125,
+      "y": 338,
+      "width": 190,
+      "height": 190,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "start_angle": 135,
+        "sweep_angle": 270,
+        "inner_radius_pct": 0.82,
+        "background_color": [30, 34, 46, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [255, 72, 112],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 14,
+        "value_corner_radius": 14,
+        "gradient": false
+      }
+    },
+    {
+      "id": "value-gpu-temp",
+      "x": 125,
+      "y": 334,
+      "width": 150,
+      "height": 70,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 62,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-gpu-temp",
+      "x": 125,
+      "y": 450,
+      "width": 200,
+      "height": 28,
+      "kind": {
+        "type": "label",
+        "text": "GPU TEMP",
+        "font": {
+          "path": null
+        },
+        "font_size": 22,
+        "color": [255, 72, 112, 255],
+        "align": "center",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "ring-gpu-load",
+      "x": 355,
+      "y": 338,
+      "width": 190,
+      "height": 190,
+      "sensor_category": "gpu_usage",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "start_angle": 135,
+        "sweep_angle": 270,
+        "inner_radius_pct": 0.82,
+        "background_color": [30, 34, 46, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [60, 220, 130],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 14,
+        "value_corner_radius": 14,
+        "gradient": false
+      }
+    },
+    {
+      "id": "value-gpu-load",
+      "x": 355,
+      "y": 334,
+      "width": 150,
+      "height": 70,
+      "sensor_category": "gpu_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 62,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-gpu-load",
+      "x": 355,
+      "y": 450,
+      "width": 200,
+      "height": 28,
+      "kind": {
+        "type": "label",
+        "text": "GPU LOAD",
+        "font": {
+          "path": null
+        },
+        "font_size": 22,
+        "color": [60, 220, 130, 255],
+        "align": "center",
+        "letter_spacing": 3
+      }
+    }
+  ]
+}

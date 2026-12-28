@@ -1,0 +1,129 @@
+{
+  "id": "dm-pulse",
+  "name": "Pulse",
+  "base_width": 400,
+  "base_height": 400,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [3, 10, 8, 255]
+  },
+  "widgets": [
+    {
+      "id": "history",
+      "x": 200,
+      "y": 284,
+      "width": 400,
+      "height": 232,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "sparkline",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "auto_range": false,
+        "history_length": 60,
+        "line_width": 3,
+        "line_color": [0, 232, 130, 255],
+        "fill_color": [0, 232, 130, 60],
+        "background_color": [3, 10, 8, 255],
+        "smooth": true,
+        "padding": 0,
+        "show_gridlines": true,
+        "gridlines_horizontal": 3,
+        "gridline_color": [60, 130, 100, 60],
+        "corner_radius": 0
+      }
+    },
+    {
+      "id": "label-cpu",
+      "x": 110,
+      "y": 44,
+      "width": 160,
+      "height": 32,
+      "kind": {
+        "type": "label",
+        "text": "CPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 26,
+        "color": [70, 160, 120, 255],
+        "align": "left",
+        "letter_spacing": 4
+      }
+    },
+    {
+      "id": "value-cpu",
+      "x": 150,
+      "y": 112,
+      "width": 240,
+      "height": 110,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 108,
+        "color": [214, 255, 232, 255],
+        "align": "left",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-gpu",
+      "x": 310,
+      "y": 44,
+      "width": 130,
+      "height": 32,
+      "kind": {
+        "type": "label",
+        "text": "GPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 26,
+        "color": [70, 160, 120, 255],
+        "align": "right",
+        "letter_spacing": 4
+      }
+    },
+    {
+      "id": "value-gpu",
+      "x": 300,
+      "y": 100,
+      "width": 150,
+      "height": 60,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 54,
+        "color": [0, 232, 130, 255],
+        "align": "right",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    }
+  ]
+}

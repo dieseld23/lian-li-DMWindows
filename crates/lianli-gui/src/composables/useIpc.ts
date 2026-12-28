@@ -1,6 +1,7 @@
 import { invoke } from "@/utils/backendText";
 import type { PollResult } from "@/types";
 import { tr } from "@/i18n";
+import { IS_WINDOWS } from "@/utils/platform";
 
 /**
  * Thin wrapper around the Rust `ipc_request` command.
@@ -32,7 +33,7 @@ export function useIpc() {
       });
     },
     async openBrowserWindow(): Promise<void> {
-      return invoke<void>("open_browser_window", { title: tr("editor.window.browserTitle") });
+      return invoke<void>("open_browser_window", { title: tr(IS_WINDOWS ? "lcd.builtin.title" : "editor.window.browserTitle") });
     },
   };
 }

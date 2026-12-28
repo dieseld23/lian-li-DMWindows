@@ -1,0 +1,161 @@
+{
+  "id": "dm-dual-ring",
+  "name": "Dual Ring",
+  "base_width": 400,
+  "base_height": 400,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [0, 0, 0, 255]
+  },
+  "widgets": [
+    {
+      "id": "ring-cpu",
+      "x": 200,
+      "y": 200,
+      "width": 376,
+      "height": 376,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "start_angle": 135,
+        "sweep_angle": 270,
+        "inner_radius_pct": 0.87,
+        "background_color": [14, 32, 40, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [0, 210, 255],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 20,
+        "value_corner_radius": 20,
+        "gradient": false
+      }
+    },
+    {
+      "id": "ring-gpu",
+      "x": 200,
+      "y": 200,
+      "width": 306,
+      "height": 306,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "start_angle": 135,
+        "sweep_angle": 270,
+        "inner_radius_pct": 0.84,
+        "background_color": [40, 26, 12, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [255, 140, 30],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 20,
+        "value_corner_radius": 20,
+        "gradient": false
+      }
+    },
+    {
+      "id": "label-cpu",
+      "x": 200,
+      "y": 112,
+      "width": 120,
+      "height": 30,
+      "kind": {
+        "type": "label",
+        "text": "CPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 22,
+        "color": [0, 210, 255, 255],
+        "align": "center",
+        "letter_spacing": 4
+      }
+    },
+    {
+      "id": "value-cpu",
+      "x": 200,
+      "y": 158,
+      "width": 200,
+      "height": 76,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 68,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "value-gpu",
+      "x": 200,
+      "y": 240,
+      "width": 200,
+      "height": 76,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 68,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-gpu",
+      "x": 200,
+      "y": 288,
+      "width": 120,
+      "height": 30,
+      "kind": {
+        "type": "label",
+        "text": "GPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 22,
+        "color": [255, 140, 30, 255],
+        "align": "center",
+        "letter_spacing": 4
+      }
+    }
+  ]
+}

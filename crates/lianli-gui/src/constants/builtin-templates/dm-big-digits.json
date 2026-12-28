@@ -1,0 +1,142 @@
+{
+  "id": "dm-big-digits",
+  "name": "Big Digits",
+  "base_width": 400,
+  "base_height": 400,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [0, 0, 0, 255]
+  },
+  "widgets": [
+    {
+      "id": "title",
+      "x": 200,
+      "y": 56,
+      "width": 320,
+      "height": 40,
+      "kind": {
+        "type": "label",
+        "text": "CPU TEMP",
+        "font": {
+          "path": null
+        },
+        "font_size": 30,
+        "color": [150, 152, 164, 255],
+        "align": "center",
+        "letter_spacing": 6
+      }
+    },
+    {
+      "id": "value",
+      "x": 200,
+      "y": 182,
+      "width": 392,
+      "height": 210,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 210,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [
+          {
+            "max": 50,
+            "color": [60, 210, 120],
+            "alpha": 255
+          },
+          {
+            "max": 75,
+            "color": [255, 176, 0],
+            "alpha": 255
+          },
+          {
+            "max": null,
+            "color": [255, 70, 60],
+            "alpha": 255
+          }
+        ],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "load",
+      "x": 200,
+      "y": 322,
+      "width": 320,
+      "height": 16,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [40, 40, 48, 255],
+        "corner_radius": 8,
+        "ranges": [
+          {
+            "max": null,
+            "color": [232, 232, 238],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "load-label",
+      "x": 100,
+      "y": 358,
+      "width": 120,
+      "height": 30,
+      "kind": {
+        "type": "label",
+        "text": "LOAD",
+        "font": {
+          "path": null
+        },
+        "font_size": 24,
+        "color": [150, 152, 164, 255],
+        "align": "left",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "load-value",
+      "x": 300,
+      "y": 358,
+      "width": 120,
+      "height": 30,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 24,
+        "color": [232, 232, 238, 255],
+        "align": "right",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    }
+  ]
+}

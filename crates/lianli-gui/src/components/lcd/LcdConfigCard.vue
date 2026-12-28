@@ -30,6 +30,7 @@ import { screenSupportsH264, aio512FrameDefault } from "@/constants/screen";
 import StartupImageDialog from "./StartupImageDialog.vue";
 import { PIXEL_CLEANER_DURATION_OPTIONS } from "@/constants";
 import { useTranslate, type MessageKey } from "@/i18n";
+import { IS_WINDOWS } from "@/utils/platform";
 
 const props = defineProps<{
   entry: LcdConfig;
@@ -955,7 +956,7 @@ async function handleStopClean() {
               <n-button size="small" :disabled="!entry.template_id" @click="entry.template_id && openEditor(entry.template_id)">{{ t("common.edit") }}</n-button>
               <n-button size="small" :disabled="!entry.template_id" @click="duplicateTemplate">{{ t("lcd.configCard.duplicate") }}</n-button>
               <n-button size="small" class="btn-danger" :disabled="!entry.template_id" @click="deleteTemplate">{{ t("common.delete") }}</n-button>
-              <n-button size="small" @click="openBrowser">{{ t("lcd.configCard.browseOnline") }}</n-button>
+              <n-button size="small" @click="openBrowser">{{ t(IS_WINDOWS ? "lcd.builtin.open" : "lcd.configCard.browseOnline") }}</n-button>
             </div>
           </div>
         </div>

@@ -1,0 +1,161 @@
+{
+  "id": "dm-clock",
+  "name": "Clock",
+  "base_width": 400,
+  "base_height": 400,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [0, 0, 0, 255]
+  },
+  "widgets": [
+    {
+      "id": "time",
+      "x": 200,
+      "y": 150,
+      "width": 400,
+      "height": 150,
+      "kind": {
+        "type": "clock_digital",
+        "format": "%H:%M",
+        "font": {
+          "path": null
+        },
+        "font_size": 150,
+        "color": [255, 176, 0, 255],
+        "align": "center"
+      }
+    },
+    {
+      "id": "date",
+      "x": 200,
+      "y": 250,
+      "width": 380,
+      "height": 46,
+      "kind": {
+        "type": "clock_digital",
+        "format": "%a %d %b",
+        "font": {
+          "path": null
+        },
+        "font_size": 40,
+        "color": [190, 124, 0, 255],
+        "align": "center",
+        "letter_spacing": 2
+      }
+    },
+    {
+      "id": "divider",
+      "x": 200,
+      "y": 298,
+      "width": 260,
+      "height": 2,
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "constant",
+          "value": 0
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [80, 54, 0, 255],
+        "corner_radius": 0,
+        "ranges": [
+          {
+            "max": null,
+            "color": [0, 0, 0],
+            "alpha": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "label-cpu",
+      "x": 96,
+      "y": 342,
+      "width": 70,
+      "height": 30,
+      "kind": {
+        "type": "label",
+        "text": "CPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 24,
+        "color": [190, 124, 0, 255],
+        "align": "right",
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "value-cpu",
+      "x": 166,
+      "y": 342,
+      "width": 60,
+      "height": 30,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 26,
+        "color": [255, 176, 0, 255],
+        "align": "left",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-gpu",
+      "x": 246,
+      "y": 342,
+      "width": 70,
+      "height": 30,
+      "kind": {
+        "type": "label",
+        "text": "GPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 24,
+        "color": [190, 124, 0, 255],
+        "align": "right",
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "value-gpu",
+      "x": 316,
+      "y": 342,
+      "width": 60,
+      "height": 30,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 26,
+        "color": [255, 176, 0, 255],
+        "align": "left",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "id": "dm-watch",
+  "name": "Watch",
+  "base_width": 400,
+  "base_height": 400,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [4, 4, 6, 255]
+  },
+  "widgets": [
+    {
+      "id": "clock",
+      "x": 200,
+      "y": 200,
+      "width": 388,
+      "height": 388,
+      "kind": {
+        "type": "clock_analog",
+        "face_color": [18, 19, 24, 255],
+        "tick_color": [245, 245, 245, 255],
+        "minor_tick_color": [104, 106, 118, 255],
+        "hour_hand_color": [245, 245, 245, 255],
+        "minute_hand_color": [245, 245, 245, 255],
+        "second_hand_color": [255, 84, 40, 255],
+        "hub_color": [255, 84, 40, 255],
+        "numbers_color": [214, 216, 226, 255],
+        "numbers_font": {
+          "path": null
+        },
+        "numbers_font_size": 30,
+        "show_seconds": true,
+        "show_hour_ticks": true,
+        "show_minor_ticks": true,
+        "show_numbers": true,
+        "hour_hand_width": 9,
+        "minute_hand_width": 6,
+        "second_hand_width": 2,
+        "hub_radius": 8
+      }
+    }
+  ]
+}

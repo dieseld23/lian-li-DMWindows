@@ -1,0 +1,220 @@
+{
+  "id": "dm-bars",
+  "name": "Bars",
+  "base_width": 400,
+  "base_height": 400,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [14, 16, 22, 255]
+  },
+  "widgets": [
+    {
+      "id": "label-cpu",
+      "x": 110,
+      "y": 68,
+      "width": 160,
+      "height": 40,
+      "kind": {
+        "type": "label",
+        "text": "CPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 32,
+        "color": [66, 150, 255, 255],
+        "align": "left",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "value-cpu",
+      "x": 290,
+      "y": 66,
+      "width": 160,
+      "height": 50,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 46,
+        "color": [255, 255, 255, 255],
+        "align": "right",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "bar-cpu",
+      "x": 200,
+      "y": 116,
+      "width": 340,
+      "height": 26,
+      "sensor_category": "cpu_usage",
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [34, 38, 52, 255],
+        "corner_radius": 13,
+        "ranges": [
+          {
+            "max": null,
+            "color": [66, 150, 255],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "label-gpu",
+      "x": 110,
+      "y": 180,
+      "width": 160,
+      "height": 40,
+      "kind": {
+        "type": "label",
+        "text": "GPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 32,
+        "color": [50, 215, 120, 255],
+        "align": "left",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "value-gpu",
+      "x": 290,
+      "y": 178,
+      "width": 160,
+      "height": 50,
+      "sensor_category": "gpu_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 46,
+        "color": [255, 255, 255, 255],
+        "align": "right",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "bar-gpu",
+      "x": 200,
+      "y": 228,
+      "width": 340,
+      "height": 26,
+      "sensor_category": "gpu_usage",
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [34, 38, 52, 255],
+        "corner_radius": 13,
+        "ranges": [
+          {
+            "max": null,
+            "color": [50, 215, 120],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "label-ram",
+      "x": 110,
+      "y": 292,
+      "width": 160,
+      "height": 40,
+      "kind": {
+        "type": "label",
+        "text": "RAM",
+        "font": {
+          "path": null
+        },
+        "font_size": 32,
+        "color": [190, 110, 255, 255],
+        "align": "left",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "value-ram",
+      "x": 290,
+      "y": 290,
+      "width": 160,
+      "height": 50,
+      "sensor_category": "mem_usage",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "%",
+        "font": {
+          "path": null
+        },
+        "font_size": 46,
+        "color": [255, 255, 255, 255],
+        "align": "right",
+        "value_min": 0,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "bar-ram",
+      "x": 200,
+      "y": 340,
+      "width": 340,
+      "height": 26,
+      "sensor_category": "mem_usage",
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [34, 38, 52, 255],
+        "corner_radius": 13,
+        "ranges": [
+          {
+            "max": null,
+            "color": [190, 110, 255],
+            "alpha": 255
+          }
+        ]
+      }
+    }
+  ]
+}

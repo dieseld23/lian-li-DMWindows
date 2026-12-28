@@ -1,0 +1,176 @@
+{
+  "id": "dm-versus",
+  "name": "Versus",
+  "base_width": 400,
+  "base_height": 400,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [10, 10, 12, 255]
+  },
+  "widgets": [
+    {
+      "id": "bar-cpu",
+      "x": 50,
+      "y": 200,
+      "width": 44,
+      "height": 330,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "vertical_bar",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "background_color": [40, 30, 26, 255],
+        "corner_radius": 22,
+        "ranges": [
+          {
+            "max": null,
+            "color": [255, 112, 40],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "bar-gpu",
+      "x": 350,
+      "y": 200,
+      "width": 44,
+      "height": 330,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "vertical_bar",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "background_color": [28, 38, 26, 255],
+        "corner_radius": 22,
+        "ranges": [
+          {
+            "max": null,
+            "color": [96, 214, 70],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "label-cpu",
+      "x": 200,
+      "y": 60,
+      "width": 160,
+      "height": 32,
+      "kind": {
+        "type": "label",
+        "text": "CPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 26,
+        "color": [255, 112, 40, 255],
+        "align": "center",
+        "letter_spacing": 6
+      }
+    },
+    {
+      "id": "value-cpu",
+      "x": 200,
+      "y": 126,
+      "width": 230,
+      "height": 100,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 96,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "divider",
+      "x": 200,
+      "y": 200,
+      "width": 170,
+      "height": 2,
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "constant",
+          "value": 0
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [56, 56, 64, 255],
+        "corner_radius": 0,
+        "ranges": [
+          {
+            "max": null,
+            "color": [0, 0, 0],
+            "alpha": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "value-gpu",
+      "x": 200,
+      "y": 268,
+      "width": 230,
+      "height": 100,
+      "sensor_category": "gpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "°",
+        "font": {
+          "path": null
+        },
+        "font_size": 96,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-gpu",
+      "x": 200,
+      "y": 340,
+      "width": 160,
+      "height": 32,
+      "kind": {
+        "type": "label",
+        "text": "GPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 26,
+        "color": [96, 214, 70, 255],
+        "align": "center",
+        "letter_spacing": 6
+      }
+    }
+  ]
+}

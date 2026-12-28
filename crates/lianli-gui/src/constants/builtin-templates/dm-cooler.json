@@ -1,0 +1,166 @@
+{
+  "id": "dm-cooler",
+  "name": "Cooler",
+  "base_width": 480,
+  "base_height": 480,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [6, 10, 16, 255]
+  },
+  "widgets": [
+    {
+      "id": "ring",
+      "x": 240,
+      "y": 240,
+      "width": 440,
+      "height": 440,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "radial_gauge",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 20,
+        "value_max": 100,
+        "start_angle": 135,
+        "sweep_angle": 270,
+        "inner_radius_pct": 0.89,
+        "background_color": [20, 30, 44, 255],
+        "ranges": [
+          {
+            "max": null,
+            "color": [255, 255, 255],
+            "alpha": 255
+          }
+        ],
+        "bg_corner_radius": 20,
+        "value_corner_radius": 20,
+        "gradient": true,
+        "gradient_stops": [
+          {
+            "position": 0,
+            "color": [60, 140, 255],
+            "alpha": 255
+          },
+          {
+            "position": 55,
+            "color": [90, 220, 255],
+            "alpha": 255
+          },
+          {
+            "position": 100,
+            "color": [255, 96, 64],
+            "alpha": 255
+          }
+        ]
+      }
+    },
+    {
+      "id": "title",
+      "x": 240,
+      "y": 112,
+      "width": 200,
+      "height": 34,
+      "kind": {
+        "type": "label",
+        "text": "CPU",
+        "font": {
+          "path": null
+        },
+        "font_size": 28,
+        "color": [128, 148, 172, 255],
+        "align": "center",
+        "letter_spacing": 8
+      }
+    },
+    {
+      "id": "value",
+      "x": 240,
+      "y": 204,
+      "width": 320,
+      "height": 170,
+      "sensor_category": "cpu_temp",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": "",
+        "font": {
+          "path": null
+        },
+        "font_size": 164,
+        "color": [255, 255, 255, 255],
+        "align": "center",
+        "value_min": 20,
+        "value_max": 100,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "unit",
+      "x": 240,
+      "y": 300,
+      "width": 120,
+      "height": 40,
+      "kind": {
+        "type": "label",
+        "text": "°C",
+        "font": {
+          "path": null
+        },
+        "font_size": 34,
+        "color": [128, 148, 172, 255],
+        "align": "center",
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-pump",
+      "x": 240,
+      "y": 366,
+      "width": 200,
+      "height": 24,
+      "kind": {
+        "type": "label",
+        "text": "PUMP",
+        "font": {
+          "path": null
+        },
+        "font_size": 18,
+        "color": [128, 148, 172, 255],
+        "align": "center",
+        "letter_spacing": 6
+      }
+    },
+    {
+      "id": "value-pump",
+      "x": 240,
+      "y": 404,
+      "width": 260,
+      "height": 46,
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "aio_pump",
+          "device_id": ""
+        },
+        "format": "{:.0}",
+        "unit": " RPM",
+        "font": {
+          "path": null
+        },
+        "font_size": 40,
+        "color": [96, 204, 255, 255],
+        "align": "center",
+        "value_min": 0,
+        "value_max": 4000,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    }
+  ]
+}

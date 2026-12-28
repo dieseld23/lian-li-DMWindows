@@ -1,0 +1,306 @@
+{
+  "id": "dm-traffic",
+  "name": "Traffic",
+  "base_width": 480,
+  "base_height": 480,
+  "rotated": false,
+  "background": {
+    "type": "color",
+    "rgb": [2, 8, 4, 255]
+  },
+  "widgets": [
+    {
+      "id": "label-down",
+      "x": 110,
+      "y": 36,
+      "width": 180,
+      "height": 30,
+      "kind": {
+        "type": "label",
+        "text": "DOWN",
+        "font": {
+          "path": null
+        },
+        "font_size": 24,
+        "color": [34, 150, 80, 255],
+        "align": "left",
+        "letter_spacing": 5
+      }
+    },
+    {
+      "id": "value-down",
+      "x": 312,
+      "y": 34,
+      "width": 170,
+      "height": 44,
+      "sensor_category": "network_rx",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.1}",
+        "unit": "",
+        "font": {
+          "path": null
+        },
+        "font_size": 38,
+        "color": [60, 255, 130, 255],
+        "align": "right",
+        "value_min": 0,
+        "value_max": 1000,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "unit-down",
+      "x": 432,
+      "y": 40,
+      "width": 50,
+      "height": 22,
+      "kind": {
+        "type": "label",
+        "text": "MB/s",
+        "font": {
+          "path": null
+        },
+        "font_size": 16,
+        "color": [34, 150, 80, 255],
+        "align": "left",
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "history-down",
+      "x": 240,
+      "y": 110,
+      "width": 432,
+      "height": 96,
+      "sensor_category": "network_rx",
+      "kind": {
+        "type": "sparkline",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "auto_range": true,
+        "history_length": 60,
+        "line_width": 3,
+        "line_color": [60, 255, 130, 255],
+        "fill_color": [60, 255, 130, 44],
+        "background_color": [6, 22, 12, 255],
+        "smooth": true,
+        "padding": 6,
+        "show_gridlines": true,
+        "gridlines_horizontal": 3,
+        "gridline_color": [40, 140, 80, 60],
+        "corner_radius": 8
+      }
+    },
+    {
+      "id": "label-up",
+      "x": 110,
+      "y": 190,
+      "width": 180,
+      "height": 30,
+      "kind": {
+        "type": "label",
+        "text": "UP",
+        "font": {
+          "path": null
+        },
+        "font_size": 24,
+        "color": [34, 150, 80, 255],
+        "align": "left",
+        "letter_spacing": 5
+      }
+    },
+    {
+      "id": "value-up",
+      "x": 312,
+      "y": 188,
+      "width": 170,
+      "height": 44,
+      "sensor_category": "network_tx",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.1}",
+        "unit": "",
+        "font": {
+          "path": null
+        },
+        "font_size": 38,
+        "color": [60, 255, 130, 255],
+        "align": "right",
+        "value_min": 0,
+        "value_max": 1000,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "unit-up",
+      "x": 432,
+      "y": 194,
+      "width": 50,
+      "height": 22,
+      "kind": {
+        "type": "label",
+        "text": "MB/s",
+        "font": {
+          "path": null
+        },
+        "font_size": 16,
+        "color": [34, 150, 80, 255],
+        "align": "left",
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "history-up",
+      "x": 240,
+      "y": 264,
+      "width": 432,
+      "height": 96,
+      "sensor_category": "network_tx",
+      "kind": {
+        "type": "sparkline",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "auto_range": true,
+        "history_length": 60,
+        "line_width": 3,
+        "line_color": [60, 255, 130, 255],
+        "fill_color": [60, 255, 130, 44],
+        "background_color": [6, 22, 12, 255],
+        "smooth": true,
+        "padding": 6,
+        "show_gridlines": true,
+        "gridlines_horizontal": 3,
+        "gridline_color": [40, 140, 80, 60],
+        "corner_radius": 8
+      }
+    },
+    {
+      "id": "rule",
+      "x": 240,
+      "y": 348,
+      "width": 432,
+      "height": 2,
+      "kind": {
+        "type": "horizontal_bar",
+        "source": {
+          "type": "constant",
+          "value": 0
+        },
+        "value_min": 0,
+        "value_max": 100,
+        "background_color": [20, 70, 40, 255],
+        "corner_radius": 0,
+        "ranges": [
+          {
+            "max": null,
+            "color": [0, 0, 0],
+            "alpha": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "label-read",
+      "x": 130,
+      "y": 378,
+      "width": 200,
+      "height": 24,
+      "kind": {
+        "type": "label",
+        "text": "DISK READ",
+        "font": {
+          "path": null
+        },
+        "font_size": 18,
+        "color": [34, 150, 80, 255],
+        "align": "center",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "value-read",
+      "x": 130,
+      "y": 424,
+      "width": 216,
+      "height": 42,
+      "sensor_category": "disk_read",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": " MB/s",
+        "font": {
+          "path": null
+        },
+        "font_size": 32,
+        "color": [60, 255, 130, 255],
+        "align": "center",
+        "value_min": 0,
+        "value_max": 10000,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    },
+    {
+      "id": "label-write",
+      "x": 350,
+      "y": 378,
+      "width": 200,
+      "height": 24,
+      "kind": {
+        "type": "label",
+        "text": "DISK WRITE",
+        "font": {
+          "path": null
+        },
+        "font_size": 18,
+        "color": [34, 150, 80, 255],
+        "align": "center",
+        "letter_spacing": 3
+      }
+    },
+    {
+      "id": "value-write",
+      "x": 350,
+      "y": 424,
+      "width": 216,
+      "height": 42,
+      "sensor_category": "disk_write",
+      "kind": {
+        "type": "value_text",
+        "source": {
+          "type": "cpu_usage"
+        },
+        "format": "{:.0}",
+        "unit": " MB/s",
+        "font": {
+          "path": null
+        },
+        "font_size": 32,
+        "color": [60, 255, 130, 255],
+        "align": "center",
+        "value_min": 0,
+        "value_max": 10000,
+        "ranges": [],
+        "letter_spacing": 0
+      }
+    }
+  ]
+}
