@@ -29,8 +29,11 @@ const openExternal = useExternalLink();
 const report = ref<AssetAccessReport | null>(null);
 const error = ref("");
 const checking = ref(false);
+const troubled = ref(false);
 const supported = computed(() => daemon.connected && daemon.info?.capabilities.includes("media_access"));
 const hasSelection = computed(() => props.lcds.length > 0 || props.templates.length > 0);
+// Linux keeps the notice when all is well because it also holds the managed-copies button.
+const visible = computed(() => hasSelection.value && (!IS_WINDOWS || troubled.value));
 const selection = computed(() => JSON.stringify({ lcds: props.lcds, templates: props.templates }));
 const summary = computed(() => {
   if (checking.value) return t("lcd.mediaAccess.checking");
@@ -57,7 +60,10 @@ function schedule() {
   error.value = "";
   pending = false;
   clearTimeout(timer);
-  if (!supported.value || !hasSelection.value) return;
+  if (!supported.value || !hasSelection.value) {
+    troubled.value = false;
+    return;
+  }
   timer = setTimeout(() => {
     pending = true;
     void check();
@@ -71,9 +77,15 @@ async function check() {
   checking.value = true;
   try {
     const result = await ipc.request<AssetAccessReport>("CheckMediaAccess", JSON.parse(selection.value));
-    if (!disposed && current === revision) report.value = result;
+    if (!disposed && current === revision) {
+      report.value = result;
+      troubled.value = result.failed > 0;
+    }
   } catch (cause) {
-    if (!disposed && current === revision) error.value = String(cause);
+    if (!disposed && current === revision) {
+      error.value = String(cause);
+      troubled.value = true;
+    }
   } finally {
     checking.value = false;
     if (pending && !disposed) void check();
@@ -90,7 +102,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-if="hasSelection" class="media-access" :class="{ 'has-issues': report?.failed || error }">
+  <div v-if="visible" class="media-access" :class="{ 'has-issues': report?.failed || error }">
     <div class="access-row">
       <Loader2 v-if="checking" :size="16" class="status-icon checking" aria-hidden="true" />
       <AlertTriangle v-else-if="report?.failed || error" :size="16" class="status-icon warning" aria-hidden="true" />
