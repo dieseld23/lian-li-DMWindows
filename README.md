@@ -99,9 +99,10 @@ The state of each feature:
 | Drive temperatures | Listed for NVMe drives |
 | Intel CPU temperature | Added in 1.4.1-Win. Not yet tested on Intel hardware |
 | LCD images, video and sensor gauges | Reported working on the HydroShift LCD AIO screen and the TL Wireless LCD fan screens. Custom templates are not yet tested |
-| Built-in LCD templates | 15 ready-made templates, added from **Built-in templates** on the LCD page. The daemon draws all of them with live readings; not yet tried on a screen |
+| Built-in LCD templates | 15 ready-made templates, added from **Built-in templates** on the LCD page. The daemon draws all of them with live readings. Ring was added in the app and shown on the HydroShift screen; the others are not yet tried on a screen |
 | LCD pixel cleaner | Runs on the HydroShift LCD AIO |
 | Lighting effects | Reported working on the hardware above. Not every effect was tried |
+| OpenRGB SDK server | Reported working with the hardware above |
 | Running as a Windows service | Works. Starting at boot is configured but not yet confirmed after a restart |
 | Setup program | In [Releases](https://github.com/dieseld23/lian-li-DMWindows/releases). Installing, updating in place and uninstalling were tested in Windows Sandbox, without devices attached |
 | Motherboard fan-header sync | Not available yet |

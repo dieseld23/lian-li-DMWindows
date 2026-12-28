@@ -792,3 +792,17 @@ combinations.
 Not checked: the gallery in the real app window, a template on a real
 screen, the hidden file-access row in a running app, and the Spanish and
 Chinese wording by a speaker.
+
+## Reports from the test machine (2026-12-28)
+
+- The user reported that the OpenRGB connection works with this setup: the
+  HydroShift LCD AIO and the UNI FAN TL Wireless and TL Wireless LCD groups.
+  The OpenRGB version and which effects were driven were not recorded.
+- The user added Ring from the built-in gallery in the running app and put
+  it on the cooler's screen.
+- On this cooler's screen a faded copy of earlier content stays visible,
+  and fixed vertical stripes about four pixels apart show on flat dark
+  gray. Both also show on a plain solid color, and the sensor gauge frame
+  the daemon draws measures flat, so they come from the unit and not from
+  what the app sends. The pixel cleaner and a gauge background other than
+  dark gray are the workarounds in the app.
