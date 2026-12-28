@@ -58,6 +58,11 @@ impl ServiceManager {
         drop(targets);
         mark("targets", t0);
 
+        // A calibration commands fans through the fan controller, so it ends first.
+        let tuning = std::sync::Arc::clone(&self.ipc.state.lock().tuning);
+        tuning.stop_and_join();
+        mark("tuning", t0);
+
         // Controllers (fan / AIO / RGB / direct-color writer)
         self.controllers.shutdown();
         mark("controllers", t0);

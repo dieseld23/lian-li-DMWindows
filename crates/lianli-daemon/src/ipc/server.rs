@@ -68,6 +68,7 @@ pub struct DaemonState {
     pub rgb_presets: Vec<RgbPreset>,
     pub pixel_clean_states: Vec<PixelCleanState>,
     pub pixel_clean_preparation: Option<(u64, bool, Option<lianli_shared::ui_message::UiText>)>,
+    pub tuning: Arc<crate::tuning::TuningHost>,
 }
 
 pub fn build_info() -> lianli_shared::daemon::DaemonBuildInfo {
@@ -95,6 +96,10 @@ fn base_build_info() -> lianli_shared::daemon::DaemonBuildInfo {
             lianli_shared::daemon::INSTALLATION_HEALTH.into(),
             lianli_shared::daemon::DESKTOP_RETRY.into(),
             lianli_shared::daemon::SENSOR_PREVIEW.into(),
+            lianli_shared::daemon::COOLING_TUNING.into(),
+            lianli_shared::daemon::CURVE_RESPONSE.into(),
+            lianli_shared::daemon::CURVE_LEGS.into(),
+            lianli_shared::daemon::QUICK_CALIBRATION.into(),
             "daemon_info".into(),
             "hardware_video".into(),
             "media_preparation".into(),
@@ -128,6 +133,10 @@ impl DaemonState {
         let started = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default();
+        let tuning = crate::tuning::TuningHost::new(
+            Arc::default(),
+            crate::tuning::store::profile_path(&config_path),
+        );
         let build = build_info();
         Self {
             startup_image: None,
@@ -171,6 +180,7 @@ impl DaemonState {
             rgb_presets,
             pixel_clean_states: Vec::new(),
             pixel_clean_preparation: None,
+            tuning,
         }
     }
 
@@ -453,6 +463,32 @@ fn handle_request(
             }
         }
         IpcRequest::GetTelemetry => super::system::get_telemetry(state),
+        IpcRequest::GetTuningStatus => super::tuning::get_status(state),
+        IpcRequest::GetCoolingProfile => super::tuning::get_profile(state),
+        IpcRequest::EstimateTuning { options } => super::tuning::estimate(state, options),
+        IpcRequest::GetTuningLog {
+            part,
+            offset,
+            limit,
+        } => super::tuning::log_page(state, part, offset, limit),
+        IpcRequest::ExportCooling => super::tuning::export(state),
+        IpcRequest::GetSoundPictures => super::tuning::sound_pictures(state),
+        IpcRequest::CheckCoolingAnswer { text } => super::tuning::check_answer(state, &text),
+        IpcRequest::ImportCoolingAnswer { text } => super::tuning::import_answer(state, &text),
+        IpcRequest::DropImportedModes => super::tuning::drop_imported(state),
+        IpcRequest::GetPcDescription => super::tuning::get_description(state),
+        IpcRequest::SetPcDescription { description } => {
+            super::tuning::set_description(state, description)
+        }
+        IpcRequest::NoteRoomTemperature {
+            part,
+            moment,
+            celsius,
+        } => super::tuning::note_room(state, part, moment, celsius),
+        IpcRequest::StartTuning { options } => super::tuning::start(state, options),
+        IpcRequest::TuningClientUpdate { update } => super::tuning::client_update(state, update),
+        IpcRequest::CancelTuning { run_id } => super::tuning::cancel(state, run_id),
+        IpcRequest::ApplyCoolingMode { mode } => super::tuning::apply_mode(state, tx, mode),
 
         IpcRequest::SetConfig { mut config } => {
             config.adopt_pump_curves();

@@ -1209,6 +1209,7 @@ impl ServiceManager {
                     }
                 }
                 DaemonEvent::SystemResumed => {
+                    self.ipc.state.lock().tuning.mark_resumed();
                     for sensor in self.registry.sensor_devices.values() {
                         sensor.invalidate();
                     }

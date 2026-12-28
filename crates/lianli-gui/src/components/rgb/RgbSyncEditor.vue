@@ -22,7 +22,7 @@ const t = useTranslate();
 const config = useConfigStore();
 const rgb = computed(() => config.ensureRgb());
 const storedSync = computed(() => rgb.value.merge_lighting ?? null);
-const visibleCaps = computed(() => config.rgbCaps.filter((cap) => !cap.rf_owned));
+const visibleCaps = computed(() => config.rgbCaps.filter((cap) => !cap.rf_owned && devices.isLit(cap.device_id)));
 const names = useDeviceNamesStore();
 const devices = useDevicesStore();
 const labels = computed(() => rgbDeviceLabels(visibleCaps.value, devices.labels));

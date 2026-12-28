@@ -198,4 +198,161 @@ export default {
     noDevice: "no wireless device found",
     bindingLocked: "Wireless binding is locked. Unlock it to bind or unbind devices.",
   },
+  tuning: {
+    alreadyRunning: "A cooling calibration is already running",
+    fallbackActive: "Fans are at full speed because a temperature is unavailable. Fix that before calibrating",
+    noGroups: "No fan group that can be calibrated is connected",
+    noTemperature:
+      "No temperature can be read. Run the daemon as the service or as administrator so it can read the CPU temperature",
+    cpuTemperatureMissing:
+      "The CPU temperature cannot be read, and the test loads the CPU with fans slowed. Run the daemon as the service or as administrator",
+    roomTemperature: "The room temperature must be between -20 and 60 °C",
+    notSaved: "The daemon could not save this. Check its log for the reason",
+    cardNotFree:
+      "The graphics card's fans cannot be controlled now. Close other programs that set them, or leave that option off",
+    groupAway:
+      "A fan group from your full test is not connected. Reconnect it, or run the Fans and CPU part for the fans you have now",
+    noMeasurements: "Run the Fans and CPU part of the test first",
+    import: {
+      tooLarge: "This answer is larger than 256 KB, so it was not read",
+      notJson: "No answer in the expected format was found: {detail}",
+      wrongFormat: "This answer is for another version of the format: {found}",
+      noModes: "This answer does not contain any mode",
+      nothingUsable: "No mode in this answer passed the check",
+      unknownMode: "The mode \"{name}\" is not one the app knows, so it was left out",
+      unreadableMode: "This mode could not be read: {detail}",
+      fullForced: "Full always runs every fan at 100%",
+      unknownGroup: "There is no fan group called \"{group}\", so it was left out",
+      missingGroup: "It says nothing about {group}",
+      legCount: "{group} needs between one and four curves",
+      legDropped: "{group} can follow one sensor, so its curve for the {sensor} was left out",
+      unknownSensor: "{group} follows \"{name}\", which the test did not measure",
+      sensorNotRead: "{group} follows the {sensor}, which the test did not read",
+      pointCount: "{group} needs between 2 and 16 points",
+      pointRange: "{group} has a point outside 0 to 110 °C or 0 to 100%",
+      fallingCurve: "{group} slows down as it gets hotter, at {celsius} °C",
+      raisedToMinimum: "{group} was raised to {percent}%, the slowest its fans run reliably",
+      extendedToFull: "{group} was made to reach 100% by {celsius} °C",
+      raisedToProtection: "{group} was raised where it ran slowly while hot",
+      raisedToMeasured: "{group} was raised where it was slower than anything the test tried",
+      raisedToBoard: "{group} was raised to {percent}% to keep a board or drive temperature down",
+      unknownResponse: "{group} asked for a response the app does not know, so the mode's usual one is used",
+      responseBounded: "{group} asked for a response outside the safe range, so it was brought inside",
+      onlyParts: "{group} follows only a board or drive. It must follow the CPU, the graphics card or the liquid as well",
+      partNotRead: "{part} cannot be read now, so no fans follow it",
+      cpuNotFollowed: "The CPU depends on {group}, which does not follow its temperature",
+      pumpLeft: "It says nothing about the pump, so the app's own setting is used",
+      pumpNotTested: "The pump has not been tested, so its curve was left out",
+    },
+    noMicrophone: "The Sound part and its check need a microphone",
+    noPump: "The Pump part needs one pump that this app controls and that reports its speed",
+    gameNeedsFansPart: "Run the Fans and CPU part first, with the same fans connected",
+    graphicsUnreadable: "The graphics card's temperature and load cannot be read, so the Game part cannot run",
+    runActive: "Wait for the calibration to finish before applying a mode",
+    noProfile: "Run a calibration first",
+    unknownRun: "That calibration is not running",
+    abort: {
+      boardLimit: "Calibration stopped: a motherboard or drive temperature reached its safety limit",
+      microphoneLost: "Calibration stopped: the microphone stopped answering",
+      cardStuck: "Calibration stopped: the graphics card did not take control of its fans back",
+      notHeard: "Calibration stopped: the microphone hears no difference between slow and fast fans",
+      cancelled: "Calibration was cancelled",
+      hardLimit: "Calibration stopped: the {sensor} reached its safety limit",
+      sensorLost: "Calibration stopped: the {sensor} stopped reporting",
+      appSilent: "Calibration stopped: the app stopped responding",
+      deviceLost: "Calibration stopped: a fan group disappeared",
+      resumed: "Calibration stopped: the PC went to sleep",
+      timeout: "Calibration stopped: it ran for too long",
+      stalled: "Calibration stopped: the daemon's calibration task stopped responding",
+    },
+    finding: {
+      partsMostly:
+        "{group} cools other parts more than the CPU: {parts}. Up to {celsius} °C warmer with these fans slow. Every mode lets them answer to those parts too",
+      partsToo: "{group} also cools: {parts}. Up to {celsius} °C warmer with these fans slow. Every mode lets them answer to those parts too",
+      rampFixed:
+        "{group} gets {db} dB louder than its final speed for a moment when it speeds up at once. Speeding up more slowly avoids it, so Quiet and Balanced do",
+      rampAlways: "{group} gets {db} dB louder than its final speed for a moment when it speeds up, even slowly",
+      soundLoudestGroup: "{group} is the loudest part at full speed: it makes the PC {db} dB louder than at its slowest",
+      soundLoudestPump: "The pump is the loudest part at full speed: it makes the PC {db} dB louder than at its slowest",
+      soundFanLouder:
+        "Fan {fan} of {group} sounds {db} dB louder than the others in its group. It may be nearest to the microphone, or worn",
+      soundFanTone:
+        "Fan {fan} of {group} makes a tone the others do not, near {hz} Hz at full speed. That can be a worn bearing or something touching it",
+      soundAmplified:
+        "{first} and {second} amplify each other between {low}% and {high}%: together they are {db} dB louder than their noises add up to",
+      soundAmplifiedKept:
+        "{first} and {second} amplify each other between {low}% and {high}%: together they are {db} dB louder than their noises add up to. Quiet and Balanced keep them at different speeds there",
+      soundCardSkipped:
+        "The graphics card was warm or busy, so its fans were not listened to. Run the Sound part again when it is cool and idle",
+      soundAmplifiedPump:
+        "The fans and the pump amplify each other while the fans run between {low}% and {high}%: together they are {db} dB louder than their noises add up to",
+      soundCard:
+        "The graphics card's fans make the PC {db} dB louder at {percent}% and {full} dB at full speed",
+      soundPumpUnheard: "The pump cannot be heard up to {percent}% of its range, so no mode slows it below that",
+      soundUnsure:
+        "The room was too noisy or changed during {count} of {total} sound measurements. Run the Sound part again when it is quieter",
+      slowFan: "Fan {fan} of {group} runs much slower than its neighbours or is not spinning",
+      fansStopLow: "The fans of {group} stop at {percent}% and slower, so every mode keeps them at {min}% or faster",
+      ineffectiveGroup: "{group} changed no temperature by more than 1 °C, so every mode keeps it slow",
+      humBand: "{group} hums between {low} and {high} rpm; the modes step across that range",
+      inaudibleBelow: "{group} is quieter than the room up to {percent}%; running it slower gains nothing",
+      littleGainAbove: "Running {group} faster than {percent}% lowers temperatures by under half a degree",
+      limitReached:
+        "The {sensor} reached {celsius} °C during the test, so no mode runs the fans that slowly under full load",
+      limitAtFullSpeed:
+        "The {sensor} reached {celsius} °C with every fan at full speed, so that part of the test ended early",
+      cpuLimited:
+        "The CPU holds itself at {celsius} °C under full load by giving up power, whatever the fans do. Slower fans cost it speed instead of temperature: about {percent}% of its power with the fans at their slowest",
+      loopUnreadable:
+        "The CPU stayed at one temperature at every fan speed and this PC reports nothing else to judge its cooling by, so the CPU results say little",
+      partLoadLimited:
+        "Even at part load the CPU reached {celsius} °C, where it holds itself back, so what each fan group does could not be measured well. Run the test again when the room is cooler",
+      roomWarmed:
+        "The PC ran {celsius} °C warmer at the end of the CPU test than at its start at the same fan speeds, as a room warms during a long test. The results allow for it",
+      roomCooled:
+        "The PC ran {celsius} °C cooler at the end of the CPU test than at its start at the same fan speeds, as the room cooled. The results allow for it",
+      roomUnsteady:
+        "The same fan speeds read {celsius} °C apart at the start and the end of the CPU test, too much to allow for. The CPU results are less reliable; run the test again when the room's temperature is steady",
+      partLoadHotter:
+        "With {threads} threads busy the CPU ran {percent}% hotter for each watt than at full load. The predictions for lighter loads use that figure",
+      partLoadCooler:
+        "With {threads} threads busy the CPU ran {percent}% cooler for each watt than at full load. The predictions for lighter loads use that figure",
+      boardLimit:
+        "{sensor} reached {celsius} °C under load with the fans at {speeds}%, so no mode runs them that slowly under full load",
+      boardLimitFullSpeed:
+        "{sensor} reached {celsius} °C under load with every fan at full speed. The fans cannot bring it down; check the airflow around it",
+      pumpTunedDegrees:
+        "Slowing the pump to its minimum costs about {celsius} °C at full load. Each mode runs the pump as slowly as it allows itself",
+      pumpTunedPower:
+        "Slowing the pump to its minimum costs the CPU about {percent}% of its power at full load. Each mode runs the pump as slowly as it allows itself",
+      pumpFree: "Slowing the pump to its minimum costs nothing measurable, so every mode but Full runs it slow",
+      pumpLimit:
+        "With the pump at {percent}% of its range a temperature limit was reached under full load, so no mode runs the pump that slowly under load",
+      pumpSkippedNotFollowing:
+        "The pump did not reach full speed when asked to, so it was left as it is and not tuned",
+      pumpSkippedNoCpuStep: "The CPU step gave no usable result, so the pump was not tuned",
+      cpuLoadHalved:
+        "The CPU reached {celsius} °C with every fan at full speed, so the CPU test ran on half the cores",
+      cpuPhaseSkipped:
+        "The CPU reached {celsius} °C at full fan speed even on half the cores, so the CPU test was skipped",
+      groupUntuned: "{group} had no effect on the CPU and was left as it is. Run the graphics step to tune it",
+      coolsWorse:
+        "The CPU now warms {percent}% more for the same power than in the full test. Look for dust and fans that turn slowly, and if that does not help run the Fans and CPU part again",
+      coolsTheSame:
+        "The quick calibration found no clear change in cooling since the full test",
+      quickOnly:
+        "These modes come from a quick calibration. It treats all fan groups alike and only estimates where temperatures settle. The full test, starting with Fans and CPU, finds what each group does",
+      hotSinceFullTest:
+        "The quick calibration reached a temperature limit that the full test did not at the same fan speeds. Look for dust, stopped fans and a pump that is not running, then run the Fans and CPU part again",
+      fanDead: "Fan {fan} of {group} did not turn even at full speed in the quick calibration. Check it and its cable",
+      gpuLoadUnsteady: "The graphics load was unsteady, so the graphics card results are less reliable",
+      aioHeaderFans: "Fans on the liquid cooler's own header are not tuned and may have skewed the results",
+      lowConfidence:
+        "The fan groups do not act independently (the check point was off by {celsius} °C), so the results are less reliable. A thorough run measures more points",
+      microphoneNoDifference:
+        "The microphone was not used: full fan speed did not sound clearly louder than a low speed. It may be auto-levelled, too far away, or the room too noisy",
+      microphoneTooNoisy: "The microphone was not used: the room was too noisy or unsteady to measure",
+      microphoneUnavailable: "The microphone was not used: no readings arrived from it",
+    },
+  },
 };

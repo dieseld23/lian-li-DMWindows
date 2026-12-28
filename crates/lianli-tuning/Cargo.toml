@@ -1,0 +1,10 @@
+[package]
+name = "lianli-tuning"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lianli-shared = { path = "../lianli-shared" }
+serde = { workspace = true }
+serde_json = { workspace = true }

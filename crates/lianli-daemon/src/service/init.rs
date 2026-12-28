@@ -82,6 +82,9 @@ impl ServiceManager {
         };
         let fan_config = cfg.fans.clone().unwrap_or_default();
         let fan_curves = cfg.fan_curves.clone();
+        // The override handle outlives each fan controller, so a running
+        // calibration survives a settings reload.
+        let overrides = self.ipc.state.lock().tuning.overrides();
 
         // Reuse the already-opened wired fan device handles (populated at startup).
         let wired_devices = Arc::clone(&self.registry.fan_devices);
@@ -108,7 +111,8 @@ impl ServiceManager {
             self.tx.clone(),
             cfg.rgb_drift_detection_enabled,
             std::time::Duration::from_millis(cfg.rgb_drift_detection_interval_ms.max(100)),
-        );
+        )
+        .with_overrides(overrides);
         controller.start();
         self.controllers.fan = Some(controller);
     }
@@ -125,7 +129,9 @@ impl ServiceManager {
         };
         let wireless = Arc::new(self.wireless.clone());
         let wired = Arc::clone(&self.registry.fan_devices);
-        let mut controller = AioController::new(wireless, wired, cfg);
+        let overrides = self.ipc.state.lock().tuning.pump_overrides();
+        let mut controller =
+            AioController::new(wireless, wired, cfg).with_pump_overrides(overrides);
         controller.start();
         self.controllers.aio = Some(controller);
     }
@@ -673,7 +679,7 @@ impl ServiceManager {
                     is_unbound_wireless: false,
                     wireless_bind_status: None,
                     foreign_master_online: false,
-                    pump_rpm_range: None,
+                    pump_rpm_range: fan_ctrl.pump_rpm_range(),
                     fan_quantity: supports_quantity.then_some(fan_count),
                     max_fan_quantity: max_quantity,
                     firmware_version: opened.firmware.clone(),

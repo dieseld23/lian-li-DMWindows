@@ -105,6 +105,7 @@ const messages: typeof en = {
     curveShared: "Los cambios se aplican en todos los lugares donde se usa esta curva. Cambia su nombre o su fuente de temperatura en la página Ventiladores.",
     openFans: "Abrir la página Ventiladores",
     fanTemperature: "Temperatura para estos ventiladores",
+    pumpCurveOfMode: "Sigue la curva del modo de refrigeración {mode}",
     pumpOwnCurve: "Sigue la curva propia de la bomba",
     pumpCurveScale: "Esta curva pertenece a la bomba. 0% es la velocidad más lenta de la bomba y 100% la más rápida.",
     pumpCurveMissing: "Esta bomba aún no tiene una curva, así que funciona a velocidad máxima.",

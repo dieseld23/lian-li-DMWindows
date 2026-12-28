@@ -24,6 +24,9 @@ turbojpeg = { workspace = true }
 time = { workspace = true }
 clap = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8.9"
+
 [build-dependencies]
 cc = { workspace = true }
 

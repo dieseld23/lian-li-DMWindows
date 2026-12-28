@@ -68,6 +68,30 @@ impl SysSensor {
     }
 
     /// ranges from 0 to 10000 (i.e. multiplied by 100 to be able to have 2 decimal places after the percent value (e.g. 78.67%), so mathematically 4 decimals...)
+    /// The CPU's own name for itself, such as "AMD Ryzen 7 9800X3D 8-Core Processor".
+    #[cfg(target_arch = "x86_64")]
+    pub fn cpu_model() -> Option<String> {
+        use std::arch::x86_64::__cpuid;
+        if __cpuid(0x8000_0000).eax < 0x8000_0004 {
+            return None;
+        }
+        let bytes: Vec<u8> = (0x8000_0002..=0x8000_0004u32)
+            .flat_map(|leaf| {
+                let part = __cpuid(leaf);
+                [part.eax, part.ebx, part.ecx, part.edx]
+            })
+            .flat_map(u32::to_le_bytes)
+            .take_while(|byte| *byte != 0)
+            .collect();
+        let name = String::from_utf8_lossy(&bytes).trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    }
+
+    #[cfg(not(target_arch = "x86_64"))]
+    pub fn cpu_model() -> Option<String> {
+        None
+    }
+
     pub fn get_cpu_usage() -> u32 {
         if let Some(s) = INSTANCE.get() {
             s.last_global_usage.load(Ordering::Relaxed)

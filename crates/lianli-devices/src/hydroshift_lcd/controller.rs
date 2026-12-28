@@ -965,6 +965,11 @@ impl FanDevice for HydroShiftLcdController {
         Ok(())
     }
 
+    fn pump_rpm_range(&self) -> Option<(u32, u32)> {
+        let envelope = self.variant.pump_envelope();
+        Some((envelope.min_rpm.into(), envelope.max_rpm.into()))
+    }
+
     fn read_pump_rpm(&self) -> Option<u16> {
         self.last_handshake.lock().as_ref().map(|hs| hs.pump_rpm)
     }

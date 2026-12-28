@@ -106,6 +106,18 @@ const messages: typeof en = {
     checkFailed: "No se puede comprobar xdg-open: {error}",
     portalFailed: "El portal de escritorio falló ({portal}); {error}",
   },
+  tuning: {
+    daemonLost: "El daemon dejó de responder",
+    nothingChosen: "No se eligió ninguna prueba",
+    startFailed: "No se pudo iniciar la calibración: {error}",
+    microphoneDenied:
+      "Windows no permite que las aplicaciones usen el micrófono. Permítelo en Configuración de Windows, en Privacidad y seguridad, Micrófono",
+    microphoneFailed: "No se pudo usar el micrófono: {error}",
+  },
+  tuningExport: {
+    writeFailed: "No se pudo escribir la exportación: {error}",
+    unreadable: "No se pudo leer el archivo de respuesta: {error}",
+  },
 };
 
 export default messages;

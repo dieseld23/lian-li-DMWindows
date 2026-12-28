@@ -89,6 +89,12 @@ pub trait FanDevice: Send + Sync {
         self.set_pump_speed_source(source, (percent * 2.55) as u8)
     }
 
+    /// The slowest and fastest `set_pump_curve_percent` runs this pump,
+    /// where the driver knows them.
+    fn pump_rpm_range(&self) -> Option<(u32, u32)> {
+        None
+    }
+
     /// Last-known pump RPM for wired AIOs. Returns `None` for devices
     /// without pump telemetry.
     fn read_pump_rpm(&self) -> Option<u16> {
@@ -215,6 +221,9 @@ impl<T: FanDevice + ?Sized> FanDevice for Arc<T> {
     }
     fn set_pump_curve_percent(&self, source: u8, percent: f32) -> Result<()> {
         (**self).set_pump_curve_percent(source, percent)
+    }
+    fn pump_rpm_range(&self) -> Option<(u32, u32)> {
+        (**self).pump_rpm_range()
     }
     fn read_pump_rpm(&self) -> Option<u16> {
         (**self).read_pump_rpm()

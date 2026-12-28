@@ -1,3 +1,4 @@
+use crate::fan_response::CurveResponse;
 use crate::sensors::SensorSource;
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +10,31 @@ pub struct FanCurve {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub temp_command: String,
     pub curve: Vec<(f32, f32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<CurveResponse>,
+    /// Further temperatures to answer to. The curve runs at the highest
+    /// speed any of them asks for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<CurveLeg>,
+    /// A cooling mode wrote this curve and may replace or remove it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_mode: bool,
+}
+
+fn required() -> bool {
+    true
+}
+
+/// A second temperature of a [`FanCurve`], with a curve of its own.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct CurveLeg {
+    pub source: SensorSource,
+    pub curve: Vec<(f32, f32)>,
+    /// Losing this reading means full speed, as losing the curve's own does.
+    /// A board or drive reading is not required: it comes seldom, and the
+    /// curve's own temperature still protects the PC without it.
+    #[serde(default = "required")]
+    pub required: bool,
 }
 
 impl FanCurve {

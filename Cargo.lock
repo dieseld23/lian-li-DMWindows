@@ -2782,6 +2782,7 @@ dependencies = [
  "lianli-media",
  "lianli-shared",
  "lianli-transport",
+ "lianli-tuning",
  "libc",
  "notify",
  "parking_lot",
@@ -2813,6 +2814,7 @@ dependencies = [
  "image",
  "lianli-shared",
  "lianli-transport",
+ "libloading 0.8.9",
  "once_cell",
  "parking_lot",
  "rusb",
@@ -2863,6 +2865,7 @@ dependencies = [
  "ksni",
  "lianli-control",
  "lianli-shared",
+ "lianli-tuning",
  "libc",
  "serde",
  "serde_json",
@@ -2875,6 +2878,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "tracing-subscriber",
+ "windows",
  "windows-sys 0.61.2",
 ]
 
@@ -2946,6 +2950,15 @@ dependencies = [
  "rusb",
  "thiserror 2.0.20",
  "tracing",
+]
+
+[[package]]
+name = "lianli-tuning"
+version = "1.4.1-Win.2"
+dependencies = [
+ "lianli-shared",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

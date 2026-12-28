@@ -13,6 +13,10 @@ pub const MEDIA_DECODE: &str = "media_decode";
 pub const INSTALLATION_HEALTH: &str = "installation_health";
 pub const DESKTOP_RETRY: &str = "desktop_retry";
 pub const SENSOR_PREVIEW: &str = "sensor_preview";
+pub const COOLING_TUNING: &str = "cooling_tuning";
+pub const CURVE_RESPONSE: &str = "curve_response";
+pub const CURVE_LEGS: &str = "curve_legs";
+pub const QUICK_CALIBRATION: &str = "quick_calibration";
 pub const UNCONFIRMED_BOARD_SENSORS: &str = "unconfirmed_board_sensors";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

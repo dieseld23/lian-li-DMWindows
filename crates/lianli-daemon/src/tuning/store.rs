@@ -1,0 +1,633 @@
+use anyhow::Result;
+use lianli_shared::pc_description::PcDescription;
+use lianli_shared::tuning::{
+    CoolingProfile, HeatSource, RoomMoment, RoomReadings, SteadyPoint, TuningPart,
+    PROFILE_SCHEMA_VERSION,
+};
+use lianli_tuning::profile::{merge_game, same_fans, GroupRecord, RunRecord};
+use lianli_tuning::quick::{check_up, take_stops, QuickRecord};
+use lianli_tuning::sound::SoundRecord;
+use lianli_tuning::sound_map::merge_sound;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The profile lives beside the configuration file.
+pub fn profile_path(config_path: &Path) -> PathBuf {
+    config_path.with_file_name("cooling_profile.json")
+}
+
+/// The measurements lie beside the profile built from them.
+pub fn run_path(profile_path: &Path) -> PathBuf {
+    profile_path.with_file_name("cooling_run.json")
+}
+
+fn description_path(profile_path: &Path) -> PathBuf {
+    profile_path.with_file_name("cooling_setup.json")
+}
+
+pub fn load_description(profile_path: &Path) -> PcDescription {
+    let Ok(text) = std::fs::read_to_string(description_path(profile_path)) else {
+        return PcDescription::default();
+    };
+    serde_json::from_str(&text).unwrap_or_else(|error| {
+        tracing::warn!("Ignoring unreadable PC description: {error}");
+        PcDescription::default()
+    })
+}
+
+pub fn save_description(profile_path: &Path, description: PcDescription) -> Result<()> {
+    crate::persistence::write_json(&description_path(profile_path), &description.tidied())
+}
+
+/// A missing, unreadable or older-schema file means no profile.
+pub fn load(path: &Path) -> Option<CoolingProfile> {
+    let text = std::fs::read_to_string(path).ok()?;
+    match serde_json::from_str::<CoolingProfile>(&text) {
+        Ok(profile) if profile.schema_version == PROFILE_SCHEMA_VERSION => Some(profile),
+        Ok(profile) => {
+            tracing::warn!(
+                "Ignoring cooling profile with schema version {}",
+                profile.schema_version
+            );
+            None
+        }
+        Err(error) => {
+            tracing::warn!("Ignoring unreadable cooling profile: {error}");
+            None
+        }
+    }
+}
+
+pub fn save(path: &Path, profile: &CoolingProfile) -> Result<()> {
+    crate::persistence::write_json(path, profile)
+}
+
+/// The last run of each part of the full test.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StoredRun {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fans_cpu: Option<RunRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<RunRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pump: Option<RunRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<SoundRecord>,
+    /// A Sound part that was stopped, to go on from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound_started: Option<SoundRecord>,
+    /// The last quick calibration, while no newer Fans and CPU part exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick: Option<QuickRecord>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rooms: BTreeMap<TuningPart, RoomReadings>,
+    /// Read before a part that has not finished yet.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub coming_rooms: BTreeMap<TuningPart, RoomReadings>,
+}
+
+impl StoredRun {
+    /// Takes in a finished part. The game and pump parts belong to the fans
+    /// they were run with, so they do not outlive a change of them. One that
+    /// measured nothing, such as a skipped game, leaves an earlier one
+    /// standing. Returns whether the part was taken.
+    pub fn keep(&mut self, part: TuningPart, record: RunRecord) -> bool {
+        let gaming = |point: &SteadyPoint| point.source == Some(HeatSource::Gpu);
+        let nothing_new = match part {
+            TuningPart::Game => self.game.is_some() && !record.points.iter().any(gaming),
+            TuningPart::Pump => self.pump.is_some() && record.pump_points.is_empty(),
+            TuningPart::FansCpu | TuningPart::Whole => false,
+            // These keep records of their own kind.
+            TuningPart::Sound | TuningPart::SoundCheck | TuningPart::Quick => true,
+        };
+        let room = self.coming_rooms.remove(&part);
+        // Even a part that measured nothing ran on the full test's fans.
+        if matches!(part, TuningPart::Game | TuningPart::Pump) {
+            self.drop_quick_of_other_fans();
+        }
+        if nothing_new {
+            return false;
+        }
+        self.rooms.insert(part, room.unwrap_or_default());
+        if matches!(part, TuningPart::FansCpu | TuningPart::Whole) {
+            self.quick = None;
+        }
+        match part {
+            TuningPart::Game => self.game = Some(record),
+            TuningPart::Pump => self.pump = Some(record),
+            TuningPart::FansCpu => {
+                for other in [&mut self.game, &mut self.pump] {
+                    other.take_if(|other| !same_fans(&other.groups, &record.groups));
+                }
+                self.sound
+                    .take_if(|sound| !heard_these_fans(sound, &record.groups));
+                self.fans_cpu = Some(record);
+            }
+            TuningPart::Whole => {
+                self.game = None;
+                self.pump = None;
+                self.sound
+                    .take_if(|sound| !heard_these_fans(sound, &record.groups));
+                self.fans_cpu = Some(record);
+            }
+            TuningPart::Sound | TuningPart::SoundCheck | TuningPart::Quick => {}
+        }
+        true
+    }
+
+    /// Takes in a finished quick calibration. The full test stays: it knows
+    /// more, and is only set aside while other fans are fitted.
+    /// What an earlier one saw a fan fail to do, or heard, outlives one that
+    /// saw it work or had no microphone.
+    pub fn keep_quick(&mut self, mut record: QuickRecord) {
+        let before = self
+            .quick
+            .take()
+            .filter(|before| same_fans(&before.heat.groups, &record.heat.groups));
+        if let Some(before) = before {
+            for (group, seen) in record.heat.groups.iter_mut().zip(&before.heat.groups) {
+                take_stops(group, seen);
+            }
+            record.sound = record.sound.or(before.sound);
+        }
+        self.quick = Some(record);
+    }
+
+    /// A part of the full test has just run, so its fans are the ones fitted.
+    fn drop_quick_of_other_fans(&mut self) {
+        if let Some(full) = &self.fans_cpu {
+            self.quick
+                .take_if(|quick| !same_fans(&full.groups, &quick.heat.groups));
+        }
+    }
+
+    /// The Fans and CPU part with what a quick calibration on the same fans
+    /// has seen since, for what another part takes over from it.
+    pub fn tested(&self) -> Option<RunRecord> {
+        let mut full = self.fans_cpu.clone()?;
+        let quick = self.quick.as_ref();
+        if let Some(quick) = quick.filter(|quick| same_fans(&full.groups, &quick.heat.groups)) {
+            check_up(&mut full, &quick.heat);
+        }
+        Some(full)
+    }
+
+    /// The Fans and CPU part, unless the fans have changed since.
+    fn full_test(&self) -> Option<&RunRecord> {
+        self.fans_cpu.as_ref().filter(|full| {
+            self.quick
+                .as_ref()
+                .is_none_or(|quick| same_fans(&full.groups, &quick.heat.groups))
+        })
+    }
+
+    /// The parts of the test that the modes are built from.
+    pub fn parts(&self) -> Vec<TuningPart> {
+        let full = self.full_test().is_some();
+        let kept = [
+            (TuningPart::FansCpu, full),
+            (TuningPart::Game, full && self.game.is_some()),
+            (TuningPart::Pump, full && self.pump.is_some()),
+            (
+                TuningPart::Sound,
+                self.heard()
+                    .is_some_and(|heard| Some(heard) == self.sound.as_ref()),
+            ),
+            (TuningPart::Quick, self.quick.is_some()),
+        ];
+        kept.into_iter()
+            .filter_map(|(part, there)| there.then_some(part))
+            .collect()
+    }
+
+    /// When each of those parts was begun.
+    pub fn dates(&self) -> BTreeMap<TuningPart, u64> {
+        let begun = |part: &TuningPart| match part {
+            TuningPart::Game => self.game.as_ref().map(|game| game.created_unix),
+            TuningPart::Pump => self.pump.as_ref().map(|pump| pump.created_unix),
+            TuningPart::Sound => self.sound.as_ref().map(|sound| sound.created_unix),
+            TuningPart::Quick => self.quick.as_ref().map(|quick| quick.heat.created_unix),
+            _ => self.fans_cpu.as_ref().map(|fans| fans.created_unix),
+        };
+        let parts = self.parts().into_iter();
+        parts
+            .filter_map(|part| Some((part, begun(&part)?)))
+            .collect()
+    }
+
+    pub fn pump_part(&self) -> Option<&RunRecord> {
+        self.pump.as_ref().filter(|_| self.full_test().is_some())
+    }
+
+    /// What was heard of the fans: by the Sound part, or by a quick
+    /// calibration where the full test heard nothing at all.
+    pub fn heard(&self) -> Option<&SoundRecord> {
+        let quick = || self.quick.as_ref()?.sound.as_ref();
+        let Some(full) = self.full_test() else {
+            let fans = &self.quick.as_ref()?.heat.groups;
+            let theirs = |sound: &&SoundRecord| heard_these_fans(sound, fans);
+            return self.sound.as_ref().filter(theirs).or_else(quick);
+        };
+        let mut levels = full.groups.iter().flat_map(|group| &group.levels_db);
+        let listened = levels.any(Option::is_some);
+        self.sound
+            .as_ref()
+            .filter(|sound| heard_these_fans(sound, &full.groups))
+            .or_else(|| quick().filter(|_| !listened))
+    }
+
+    /// Takes in a finished Sound part.
+    pub fn keep_sound(&mut self, record: SoundRecord) {
+        let room = self.coming_rooms.remove(&TuningPart::Sound);
+        self.rooms
+            .insert(TuningPart::Sound, room.unwrap_or_default());
+        self.sound = Some(record);
+        self.sound_started = None;
+        self.drop_quick_of_other_fans();
+    }
+
+    /// A reading taken before a part starts waits for that run to finish, so
+    /// a cancelled one does not change what the last measurements say.
+    pub fn note_room(&mut self, part: TuningPart, moment: RoomMoment, celsius: Option<f32>) {
+        // The quick calibration is not asked about, and a daemon from before
+        // it could not read a file that names it here.
+        if part == TuningPart::Quick {
+            return;
+        }
+        match moment {
+            RoomMoment::Start => {
+                let room = RoomReadings {
+                    start_c: celsius,
+                    end_c: None,
+                };
+                self.coming_rooms.insert(part, room);
+            }
+            RoomMoment::End => self.rooms.entry(part).or_default().end_c = celsius,
+        }
+    }
+
+    /// Everything measured, as one record. Nothing can be built without the
+    /// fans part or a quick calibration.
+    pub fn merged(&self) -> Option<RunRecord> {
+        let quick = self.quick.as_ref().map(|quick| &quick.heat);
+        let mut record = match self.full_test() {
+            Some(fans_cpu) => {
+                let with_game = self
+                    .game
+                    .as_ref()
+                    .and_then(|game| merge_game(fans_cpu, game));
+                let mut record = with_game.unwrap_or_else(|| fans_cpu.clone());
+                if let Some(quick) = quick {
+                    check_up(&mut record, quick);
+                }
+                record
+            }
+            None => quick?.clone(),
+        };
+        if let Some(sound) = self.heard() {
+            merge_sound(&mut record, sound);
+        }
+        Some(record)
+    }
+}
+
+fn heard_these_fans(sound: &SoundRecord, groups: &[GroupRecord]) -> bool {
+    sound.groups.len() == groups.len()
+        && sound.groups.iter().zip(groups).all(|(heard, ours)| {
+            heard.device_id == ours.device_id && heard.fan_count == ours.fan_count
+        })
+}
+
+pub fn load_run(path: &Path) -> StoredRun {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return StoredRun::default();
+    };
+    serde_json::from_str(&text).unwrap_or_else(|error| {
+        tracing::warn!("Setting unreadable cooling measurements aside: {error}");
+        // The next test would write over hours of measuring.
+        if let Err(error) = std::fs::rename(path, path.with_extension("unreadable.json")) {
+            tracing::warn!("They could not be set aside: {error}");
+        }
+        StoredRun::default()
+    })
+}
+
+pub fn save_run(path: &Path, run: &StoredRun) -> Result<()> {
+    crate::persistence::write_json(path, run)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tuning::apply::testkit::profile;
+    use lianli_tuning::sweep::RawSweepStep;
+
+    #[test]
+    fn save_then_load_round_trips() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = profile_path(&directory.path().join("config.json"));
+        assert_eq!(path.file_name().unwrap(), "cooling_profile.json");
+        assert!(load(&path).is_none());
+        save(&path, &profile()).unwrap();
+        assert_eq!(load(&path), Some(profile()));
+    }
+
+    #[test]
+    fn garbage_and_old_schema_load_as_none() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cooling_profile.json");
+        std::fs::write(&path, "{ not json").unwrap();
+        assert!(load(&path).is_none());
+        let mut old = profile();
+        old.schema_version = 0;
+        std::fs::write(&path, serde_json::to_string(&old).unwrap()).unwrap();
+        assert!(load(&path).is_none());
+    }
+
+    fn record(fans: &[(&str, u8)], gpu_phase_ran: bool) -> RunRecord {
+        RunRecord {
+            groups: fans
+                .iter()
+                .map(|(device_id, fan_count)| GroupRecord {
+                    device_id: (*device_id).into(),
+                    name: "Fans".into(),
+                    fan_count: *fan_count,
+                    sweep: Vec::new(),
+                    stalled_at: None,
+                    levels_db: Vec::new(),
+                    tones_db: Vec::new(),
+                })
+                .collect(),
+            gpu_phase_ran,
+            ..RunRecord::empty()
+        }
+    }
+
+    fn quick(fans: &[(&str, u8)]) -> QuickRecord {
+        QuickRecord {
+            heat: RunRecord {
+                fans_together: true,
+                ..record(fans, false)
+            },
+            sound: Some(SoundRecord {
+                created_unix: 2,
+                groups: Vec::new(),
+                references: Vec::new(),
+                takes: Vec::new(),
+                ..SoundRecord::default()
+            }),
+        }
+    }
+
+    #[test]
+    fn a_quick_calibration_stands_alone_until_there_is_a_full_test() {
+        let fans = [("wireless:aa", 3)];
+        let mut run = StoredRun::default();
+        assert!(run.merged().is_none());
+        run.keep_quick(quick(&fans));
+        assert_eq!(run.parts(), [TuningPart::Quick]);
+        assert!(run.merged().unwrap().fans_together);
+        assert!(run.heard().is_some());
+
+        assert!(run.keep(TuningPart::FansCpu, record(&fans, false)));
+        assert_eq!(run.parts(), [TuningPart::FansCpu]);
+        assert!(!run.merged().unwrap().fans_together);
+        assert!(run.heard().is_none());
+    }
+
+    #[test]
+    fn a_quick_calibration_adds_to_a_full_test_and_replaces_it_only_for_other_fans() {
+        let fans = [("wireless:aa", 3), ("wireless:bb", 2)];
+        let mut run = StoredRun::default();
+        run.keep(TuningPart::FansCpu, record(&fans, false));
+        run.keep(TuningPart::Pump, record(&fans, false));
+        run.keep_quick(quick(&fans));
+        assert!(!run.merged().unwrap().fans_together);
+        assert!(run.pump_part().is_some());
+        assert!(run.heard().is_some());
+
+        run.pump.as_mut().unwrap().created_unix = 700;
+        run.quick.as_mut().unwrap().heat.created_unix = 900;
+        let dates = run.dates();
+        assert_eq!(dates[&TuningPart::Pump], 700);
+        assert_eq!(dates[&TuningPart::Quick], 900);
+        assert!(!dates.contains_key(&TuningPart::Game));
+
+        run.keep_quick(quick(&fans[..1]));
+        assert!(!run.dates().contains_key(&TuningPart::Pump));
+        assert!(run.merged().unwrap().fans_together);
+        assert!(run.pump_part().is_none());
+        assert_eq!(run.parts(), [TuningPart::Quick]);
+
+        run.keep(TuningPart::Pump, record(&fans, false));
+        assert_eq!(run.parts(), [TuningPart::FansCpu, TuningPart::Pump]);
+    }
+
+    #[test]
+    fn quick_noise_never_stands_in_for_what_the_full_test_heard() {
+        let fans = [("wireless:aa", 3)];
+        let mut listened = record(&fans, false);
+        listened.groups[0].levels_db = vec![Some(-60.0)];
+        let mut run = StoredRun::default();
+        run.keep(TuningPart::FansCpu, listened);
+        run.keep_quick(quick(&fans));
+        assert!(run.heard().is_none());
+    }
+
+    #[test]
+    fn a_sound_part_needs_no_full_test_and_clears_the_one_that_was_stopped() {
+        let fans = [("wireless:aa", 3)];
+        let heard = |created_unix: u64| SoundRecord {
+            created_unix,
+            groups: vec![lianli_tuning::sound::SoundGroup {
+                device_id: "wireless:aa".into(),
+                fan_count: 3,
+                min_percent: 11,
+                separate: false,
+            }],
+            ..SoundRecord::default()
+        };
+        let mut run = StoredRun {
+            sound_started: Some(heard(5)),
+            ..StoredRun::default()
+        };
+        run.keep_sound(heard(7));
+        assert!(run.sound_started.is_none());
+        assert!(run.merged().is_none(), "noise alone makes no modes");
+        run.keep_quick(quick(&fans));
+        assert_eq!(run.heard().unwrap().created_unix, 7);
+        assert_eq!(run.parts(), [TuningPart::Sound, TuningPart::Quick]);
+        run.keep_quick(quick(&[("wireless:bb", 3)]));
+        assert_eq!(
+            run.heard().unwrap().created_unix,
+            2,
+            "other fans were heard"
+        );
+    }
+
+    #[test]
+    fn a_stop_seen_once_and_noise_heard_once_outlive_the_next_quick_calibration() {
+        let fans = [("wireless:aa", 1)];
+        let step = |pwm_percent: u8, rpm: u16| RawSweepStep {
+            pwm_percent,
+            rpm: vec![rpm],
+        };
+        let mut stopping = quick(&fans);
+        stopping.heat.groups[0].sweep = vec![step(11, 0), step(30, 600)];
+        let mut fine = quick(&fans);
+        fine.heat.groups[0].sweep = vec![step(11, 220), step(30, 600)];
+        fine.sound = None;
+        let mut run = StoredRun::default();
+        run.keep_quick(stopping);
+        run.keep_quick(fine);
+        let kept = run.quick.unwrap();
+        assert_eq!(kept.heat.groups[0].sweep[0].rpm, [0]);
+        assert_eq!(kept.heat.groups[0].stalled_at, Some(11));
+        assert!(kept.sound.is_some());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_set_aside_and_none_ever_names_the_quick_part() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cooling_run.json");
+        std::fs::write(&path, r#"{"rooms":{"later":{}}}"#).unwrap();
+        assert_eq!(load_run(&path), StoredRun::default());
+        assert!(!path.exists());
+        assert!(path.with_extension("unreadable.json").exists());
+
+        let mut run = StoredRun::default();
+        run.note_room(TuningPart::Quick, RoomMoment::Start, Some(20.0));
+        run.note_room(TuningPart::Quick, RoomMoment::End, Some(21.0));
+        assert_eq!(run, StoredRun::default());
+    }
+
+    #[test]
+    fn stored_measurements_round_trip_and_garbage_counts_as_none() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = run_path(&profile_path(&directory.path().join("config.json")));
+        assert_eq!(path.file_name().unwrap(), "cooling_run.json");
+        assert_eq!(load_run(&path), StoredRun::default());
+        let mut run = StoredRun::default();
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 3)], false));
+        run.keep(TuningPart::Game, record(&[("wireless:aa", 3)], true));
+        save_run(&path, &run).unwrap();
+        assert_eq!(load_run(&path), run);
+        std::fs::write(&path, "[]").unwrap();
+        assert_eq!(load_run(&path), StoredRun::default());
+    }
+
+    #[test]
+    fn a_game_part_stays_with_the_fans_it_was_run_with() {
+        let mut run = StoredRun::default();
+        assert!(run.merged().is_none());
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 3)], false));
+        assert!(!run.merged().unwrap().gpu_phase_ran);
+        run.keep(TuningPart::Game, record(&[("wireless:aa", 3)], true));
+        assert!(run.merged().unwrap().gpu_phase_ran);
+
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 3)], false));
+        assert!(run.merged().unwrap().gpu_phase_ran);
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 2)], false));
+        assert!(run.game.is_none());
+
+        run.keep(TuningPart::Game, record(&[("wireless:aa", 2)], true));
+        run.keep(TuningPart::Whole, record(&[("wireless:aa", 2)], false));
+        assert!(run.game.is_none());
+    }
+
+    #[test]
+    fn a_part_that_measured_nothing_does_not_replace_one_that_did() {
+        let fans = [("wireless:aa", 3)];
+        let point: SteadyPoint =
+            serde_json::from_str(r#"{"source":"gpu","speeds":[60],"values":{"gpu":65.0}}"#)
+                .unwrap();
+        let measured = RunRecord {
+            points: vec![point],
+            ..record(&fans, true)
+        };
+        let mut run = StoredRun::default();
+        run.note_room(TuningPart::Game, RoomMoment::Start, Some(21.0));
+        assert!(run.keep(TuningPart::Game, measured.clone()));
+        run.note_room(TuningPart::Game, RoomMoment::Start, Some(26.0));
+        assert!(!run.keep(TuningPart::Game, record(&fans, false)));
+        assert_eq!(run.game, Some(measured));
+        assert_eq!(run.rooms[&TuningPart::Game].start_c, Some(21.0));
+        assert!(run.coming_rooms.is_empty());
+
+        assert!(run.keep(TuningPart::Pump, record(&fans, false)));
+        assert!(!run.keep(TuningPart::Pump, record(&fans, false)));
+    }
+
+    #[test]
+    fn a_sound_part_is_merged_in_and_lasts_until_the_fans_change() {
+        use lianli_tuning::sound::{Part, SoundGroup, Take};
+        let take = |part: Part, level_db: f32, rpm: u16| Take {
+            part,
+            at_s: 0.0,
+            rpm: vec![vec![rpm; 3]],
+            pump_rpm: None,
+            level_db,
+            reference_db: -70.0,
+            bands_db: Vec::new(),
+            tones: Vec::new(),
+            spectrum_db: Vec::new(),
+            unsure: false,
+            missed: false,
+        };
+        let sound = SoundRecord {
+            created_unix: 5,
+            groups: vec![SoundGroup {
+                device_id: "wireless:aa".into(),
+                fan_count: 3,
+                min_percent: 11,
+                separate: false,
+            }],
+            references: vec![take(Part::Reference, -70.0, 220)],
+            takes: vec![take(
+                Part::Group {
+                    group: 0,
+                    percent: 45,
+                },
+                -60.0,
+                1000,
+            )],
+            ..SoundRecord::default()
+        };
+        let mut run = StoredRun::default();
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 3)], false));
+        run.note_room(TuningPart::Sound, RoomMoment::Start, Some(20.0));
+        run.keep_sound(sound);
+        assert_eq!(run.rooms[&TuningPart::Sound].start_c, Some(20.0));
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cooling_run.json");
+        save_run(&path, &run).unwrap();
+        assert_eq!(load_run(&path), run);
+
+        let merged = run.merged().unwrap();
+        assert_eq!(merged.floor_db, Some(-70.0));
+        assert_eq!(merged.groups[0].sweep[1].rpm, [1000; 3]);
+        assert!((merged.groups[0].levels_db[1].unwrap() + 60.0).abs() < 0.01);
+
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 3)], false));
+        assert!(run.sound.is_some());
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 2)], false));
+        assert!(run.sound.is_none());
+    }
+
+    #[test]
+    fn a_pump_part_is_kept_across_saving_until_the_fans_change() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cooling_run.json");
+        let mut run = StoredRun::default();
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 3)], false));
+        run.keep(TuningPart::Pump, record(&[("wireless:aa", 3)], false));
+        save_run(&path, &run).unwrap();
+        let mut run = load_run(&path);
+        assert!(run.pump.is_some());
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 3)], false));
+        assert!(run.pump.is_some());
+        run.keep(TuningPart::FansCpu, record(&[("wireless:aa", 2)], false));
+        assert!(run.pump.is_none());
+    }
+}

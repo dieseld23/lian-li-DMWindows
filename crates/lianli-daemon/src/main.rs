@@ -21,6 +21,7 @@ mod state_backups;
 mod state_health;
 mod template_store;
 mod thermal_alert;
+mod tuning;
 #[cfg(windows)]
 mod windows_service;
 

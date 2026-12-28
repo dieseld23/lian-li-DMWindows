@@ -1,4 +1,5 @@
 use crate::fan::{FanCurve, FanSpeed};
+use crate::fan_response::CurveResponse;
 use crate::media::SensorSourceConfig;
 use crate::sensors::SensorSource;
 use serde::{Deserialize, Serialize};
@@ -223,6 +224,8 @@ pub struct PumpCurve {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temp_source: Option<SensorSource>,
     pub curve: Vec<(f32, f32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<CurveResponse>,
 }
 
 impl PumpCurve {
@@ -239,6 +242,7 @@ impl From<&FanCurve> for PumpCurve {
         Self {
             temp_source: (!unset).then(|| curve.effective_source()),
             curve: curve.curve.clone(),
+            response: curve.response,
         }
     }
 }

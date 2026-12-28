@@ -72,6 +72,17 @@ const messages: typeof en = {
       "Solo se importan los nombres y los puntos. Como no se importan sensores ni comandos personalizados, cada curva empieza con el sensor predeterminado. Elige un sensor después de importar.",
     imported: "Se importaron las curvas de ventilador. Guarda los cambios para conservarlas.",
   },
+  cooler: {
+    kind: "Refrigeración líquida",
+    rpm: "{rpm} rpm",
+    ownFan: "Su propio ventilador: {speeds}",
+    openCooler: "Ajustarlo en la página AIO",
+    noFan: "No hay ningún ventilador conectado a la propia refrigeración líquida.",
+    onRadiator: "Ventiladores de su radiador",
+    choose: "Elige un grupo de ventiladores",
+    radiatorFan: "{name}: {speeds}",
+    radiatorHint: "Así la aplicación sabe qué ventiladores enfrían el líquido. Lo usan la prueba de refrigeración y la exportación para una IA. El grupo conserva sus propios ajustes de arriba.",
+  },
   groupCard: {
     fanCount: "{count} ventiladores",
     portCount: "{count} puertos",
@@ -131,6 +142,28 @@ const messages: typeof en = {
       "Como no se eligió un sensor, el servicio lee la temperatura de la CPU. Elige otro sensor para seguir la GPU u otra lectura.",
     allFansCurveTitle: "Usar la curva seleccionada ({name}) para todos los ventiladores",
     allFansMbTitle: "La sincronización con la placa madre se elige por dispositivo",
+  },
+  legs: {
+    title: "También sigue",
+    hint: "Los ventiladores giran a la mayor velocidad que pida cualquiera de estas temperaturas.",
+    from: "Empieza a",
+    full: "Velocidad máxima a",
+    add: "Seguir otra temperatura",
+    choose: "Elige una temperatura",
+    remove: "Dejar de seguir esta temperatura",
+  },
+  response: {
+    label: "Respuesta",
+    plain: "Como antes",
+    fast: "Rápida",
+    balanced: "Equilibrada",
+    smooth: "Suave",
+    tuned: "Ajustada por un modo de refrigeración",
+    hintPlain: "Sigue la lectura de temperatura directamente, así que los picos breves cambian la velocidad.",
+    hintPreset:
+      "Sigue un promedio lento de la temperatura y cambia la velocidad poco a poco, así que los picos breves no la cambian. Una lectura que se mantiene caliente se atiende de inmediato.",
+    hintTuned:
+      "Definida por una calibración: promedia la temperatura durante {rise} s y solo reduce la velocidad tras una caída de {band} °C y una espera de {hold} s. Una lectura que se mantiene caliente se atiende de inmediato.",
   },
   points: {
     title: "Puntos de la curva",

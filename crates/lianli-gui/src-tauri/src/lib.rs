@@ -5,8 +5,16 @@ mod curve_files;
 mod diagnostic_export;
 mod ipc;
 mod media_preview;
+mod microphone_setup;
 mod startup_image_input;
+mod tuning_export;
+mod tuning_load;
+mod tuning_schedule;
+mod tuning_session;
 
+#[cfg(unix)]
+#[path = "away_none.rs"]
+mod away;
 #[cfg(unix)]
 mod desktop_appearance;
 #[cfg(unix)]
@@ -18,12 +26,18 @@ mod launch_options;
 #[cfg(unix)]
 mod managed_import;
 #[cfg(unix)]
+#[path = "microphone_none.rs"]
+mod microphone;
+#[cfg(unix)]
 mod service_operations;
 #[cfg(unix)]
 mod session_worker;
 #[cfg(unix)]
 mod tray;
 
+#[cfg(windows)]
+#[path = "windows/away.rs"]
+mod away;
 #[cfg(windows)]
 #[path = "windows/desktop_appearance.rs"]
 mod desktop_appearance;
@@ -39,6 +53,9 @@ mod launch_options;
 #[cfg(windows)]
 #[path = "windows/managed_import.rs"]
 mod managed_import;
+#[cfg(windows)]
+#[path = "windows/microphone.rs"]
+mod microphone;
 #[cfg(windows)]
 #[path = "windows/service_operations.rs"]
 mod service_operations;
@@ -503,6 +520,21 @@ pub fn run() {
             tray::set_editor_draft,
             curve_files::export_fan_curves,
             curve_files::import_fan_curves,
+            tuning_export::tuning_export,
+            tuning_export::tuning_open_answer,
+            tuning_session::tuning_start,
+            tuning_session::tuning_action,
+            tuning_session::tuning_cancel,
+            tuning_schedule::tuning_schedule_set,
+            tuning_schedule::tuning_schedule_clear,
+            tuning_schedule::tuning_schedule_view,
+            microphone_setup::tuning_microphone_available,
+            microphone_setup::tuning_microphones,
+            microphone_setup::microphone_settings,
+            microphone_setup::microphone_unmute,
+            microphone_setup::microphone_set_level,
+            microphone_setup::microphone_meter,
+            microphone_setup::microphone_meter_stop,
         ])
         .setup(|app| {
             #[cfg(unix)]
@@ -514,6 +546,10 @@ pub fn run() {
             session_worker::start();
             desktop_appearance::watch(app.handle().clone());
             tray::init(app.handle());
+            match app.path().app_local_data_dir() {
+                Ok(directory) => tuning_schedule::restore(directory),
+                Err(error) => tracing::warn!("Planned tests cannot be kept: {error}"),
+            }
             #[cfg(windows)]
             tray::show_at_start(app.handle());
             if let Some(win) = app.get_webview_window("main") {

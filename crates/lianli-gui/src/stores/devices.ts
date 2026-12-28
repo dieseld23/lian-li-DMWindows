@@ -75,6 +75,11 @@ const MOCK_HYDROSHIFT_LCD_DEVICE: DeviceInfo = {
  * Holds the live device list + telemetry snapshot, refreshed every 2s by the
  * daemon store. Also owns pending-action tracking for the Devices page cards.
  */
+/** The one without lit fans of its own. The RGB and TL versions have other product ids. */
+function isHydroShiftLcd(device: DeviceInfo): boolean {
+  return device.vid === 0x0416 && device.pid === 0x7398;
+}
+
 export const useDevicesStore = defineStore("devices", () => {
   const list = ref<DeviceInfo[]>([]);
   const telemetry = ref<TelemetrySnapshot>({
@@ -107,8 +112,26 @@ export const useDevicesStore = defineStore("devices", () => {
     return true;
   }
 
+  /** Coolers whose own fan was seen turning, since it may rest for a while. */
+  const coolersWithFans = ref(new Set<string>());
+
+  /**
+   * The HydroShift LCD has no lights in its pump head. The ones it can drive sit on fans plugged into it, so without a
+   * fan there is nothing to light.
+   */
+  function hasLights(device: DeviceInfo): boolean {
+    if (!isHydroShiftLcd(device)) return device.has_rgb;
+    const reported = telemetry.value.fan_rpms[device.device_id] !== undefined;
+    return device.has_rgb && (!reported || coolersWithFans.value.has(device.device_id));
+  }
+
+  /** Whether a device in the lighting list has anything to light. One that is not known yet counts as lit. */
+  function isLit(id: string): boolean {
+    return byId(id)?.has_rgb ?? true;
+  }
+
   const allDevices = computed(() => {
-    const real = list.value;
+    const real = list.value.map((device) => (device.has_rgb && !hasLights(device) ? { ...device, has_rgb: false } : device));
     const mocks: DeviceInfo[] = [];
     if (import.meta.env.DEV) {
       if (MOCK_AIO && !real.some((d) => d.device_id === MOCK_AIO_DEVICE.device_id)) {
@@ -230,6 +253,10 @@ export const useDevicesStore = defineStore("devices", () => {
     }
     list.value = devices;
     telemetry.value = snap;
+    for (const device of devices) {
+      const fans = (snap.fan_rpms[device.device_id] ?? []).slice(0, device.fan_count ?? 0);
+      if (isHydroShiftLcd(device) && fans.some((rpm) => rpm > 0)) coolersWithFans.value.add(device.device_id);
+    }
     const cooling = devices.filter((d) => d.has_fan || d.has_pump);
     history.value = recordHistory(
       daemonChanged ? {} : history.value,
@@ -256,6 +283,7 @@ export const useDevicesStore = defineStore("devices", () => {
     finishDisplaySwitch,
     displaySwitchErrors,
     byId,
+    isLit,
     fanRpms,
     fanSlotRpms,
     coolantTemp,

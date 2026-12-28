@@ -1,10 +1,12 @@
 pub mod aio;
 pub mod backups;
 pub mod config;
+pub mod cooling_answer;
 pub mod daemon;
 pub mod device_id;
 pub mod display;
 pub mod fan;
+pub mod fan_response;
 pub mod fonts;
 pub mod id;
 pub mod installation;
@@ -12,6 +14,7 @@ pub mod ipc;
 pub mod local_socket;
 pub mod media;
 pub mod media_dependencies;
+pub mod pc_description;
 pub mod platform;
 pub mod profile;
 pub mod rgb;
@@ -24,6 +27,7 @@ pub mod startup_image;
 pub mod systeminfo;
 pub mod template;
 pub mod theme3d;
+pub mod tuning;
 pub mod ui_message;
 #[cfg(windows)]
 pub mod windows_security;

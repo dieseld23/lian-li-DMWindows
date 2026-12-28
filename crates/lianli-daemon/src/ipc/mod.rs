@@ -30,6 +30,7 @@ pub mod screen_motor;
 pub mod system;
 pub mod templates;
 pub mod theme3d;
+pub mod tuning;
 pub mod wireless;
 
 pub(crate) use event_sender::EventSender;

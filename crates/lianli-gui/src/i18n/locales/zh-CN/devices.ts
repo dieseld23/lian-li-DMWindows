@@ -100,6 +100,7 @@ const messages: typeof en = {
     curveShared: "更改会应用到所有使用此曲线的位置。可在“风扇”页面重命名曲线或更改其温度来源。",
     openFans: "打开“风扇”页面",
     fanTemperature: "这些风扇的温度",
+    pumpCurveOfMode: "跟随{mode}散热模式的曲线",
     pumpOwnCurve: "跟随水泵自己的曲线",
     pumpCurveScale: "此曲线属于水泵。0% 是水泵的最低转速，100% 是最高转速。",
     pumpCurveMissing: "此水泵还没有曲线，因此正在全速运行。",

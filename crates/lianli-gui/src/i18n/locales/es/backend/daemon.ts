@@ -216,6 +216,171 @@ const messages: typeof en = {
     noDevice: "no se encontró ningún dispositivo inalámbrico",
     bindingLocked: "La vinculación inalámbrica está bloqueada. Desbloquéala para vincular o desvincular dispositivos.",
   },
+  tuning: {
+    alreadyRunning: "Ya hay una calibración de refrigeración en curso",
+    fallbackActive:
+      "Los ventiladores están a velocidad máxima porque falta una temperatura. Corrígelo antes de calibrar",
+    noGroups: "No hay conectado ningún grupo de ventiladores que se pueda calibrar",
+    noTemperature:
+      "No se puede leer ninguna temperatura. Ejecuta el daemon como servicio o como administrador para que pueda leer la temperatura de la CPU",
+    cpuTemperatureMissing:
+      "No se puede leer la temperatura de la CPU, y la prueba carga la CPU con los ventiladores a baja velocidad. Ejecuta el daemon como servicio o como administrador",
+    roomTemperature: "La temperatura ambiente debe estar entre -20 y 60 °C",
+    notSaved: "El daemon no pudo guardar esto. Revisa su registro para ver el motivo",
+    cardNotFree:
+      "Ahora no se pueden controlar los ventiladores de la tarjeta gráfica. Cierra otros programas que los ajusten o deja esa opción desactivada",
+    groupAway:
+      "Un grupo de ventiladores de tu prueba completa no está conectado. Vuelve a conectarlo o ejecuta la parte Ventiladores y CPU con los ventiladores que tienes ahora",
+    noMeasurements: "Ejecuta primero la parte Ventiladores y CPU de la prueba",
+    import: {
+      tooLarge: "Esta respuesta supera los 256 KB, así que no se leyó",
+      notJson: "No se encontró una respuesta en el formato esperado: {detail}",
+      wrongFormat: "Esta respuesta es para otra versión del formato: {found}",
+      noModes: "Esta respuesta no contiene ningún modo",
+      nothingUsable: "Ningún modo de esta respuesta pasó la comprobación",
+      unknownMode: "La aplicación no conoce el modo \"{name}\", así que se omitió",
+      unreadableMode: "No se pudo leer este modo: {detail}",
+      fullForced: "El modo Máximo siempre hace girar todos los ventiladores al 100 %",
+      unknownGroup: "No hay ningún grupo de ventiladores llamado \"{group}\", así que se omitió",
+      missingGroup: "No dice nada sobre {group}",
+      legCount: "{group} necesita entre una y cuatro curvas",
+      legDropped: "{group} puede seguir un solo sensor, así que se omitió su curva para la {sensor}",
+      unknownSensor: "{group} sigue \"{name}\", que la prueba no midió",
+      sensorNotRead: "{group} sigue la {sensor}, que la prueba no leyó",
+      pointCount: "{group} necesita entre 2 y 16 puntos",
+      pointRange: "{group} tiene un punto fuera de 0 a 110 °C o de 0 a 100 %",
+      fallingCurve: "{group} reduce la velocidad al calentarse, a {celsius} °C",
+      raisedToMinimum: "{group} se subió al {percent} %, lo más lento a lo que sus ventiladores giran con fiabilidad",
+      extendedToFull: "Se hizo que {group} llegue al 100 % a los {celsius} °C",
+      raisedToProtection: "{group} se subió donde giraba despacio estando caliente",
+      raisedToMeasured: "{group} se subió donde era más lento que todo lo que probó la prueba",
+      raisedToBoard: "{group} se subió al {percent} % para contener la temperatura de la placa o de una unidad",
+      unknownResponse: "{group} pidió una respuesta que la aplicación no conoce, así que se usa la habitual del modo",
+      responseBounded: "{group} pidió una respuesta fuera del rango seguro, así que se ajustó a él",
+      onlyParts: "{group} solo sigue una placa o una unidad. También debe seguir la CPU, la tarjeta gráfica o el líquido",
+      partNotRead: "{part} no se puede leer ahora, así que ningún ventilador lo sigue",
+      cpuNotFollowed: "La CPU depende de {group}, que no sigue su temperatura",
+      pumpLeft: "No dice nada de la bomba, así que se usa la configuración propia de la aplicación",
+      pumpNotTested: "La bomba no se ha probado, así que se omitió su curva",
+    },
+    noMicrophone: "La parte Sonido y su prueba necesitan un micrófono",
+    noPump: "La parte Bomba necesita una bomba que esta aplicación controle y que informe su velocidad",
+    gameNeedsFansPart: "Ejecuta primero la parte Ventiladores y CPU, con los mismos ventiladores conectados",
+    graphicsUnreadable: "No se pueden leer la temperatura ni la carga de la tarjeta gráfica, así que la parte Juego no puede ejecutarse",
+    runActive: "Espera a que termine la calibración antes de aplicar un modo",
+    noProfile: "Primero ejecuta una calibración",
+    unknownRun: "Esa calibración no está en curso",
+    abort: {
+      boardLimit: "Calibración detenida: una temperatura de la placa base o de una unidad alcanzó su límite de seguridad",
+      microphoneLost: "Calibración detenida: el micrófono dejó de responder",
+      cardStuck: "Calibración detenida: la tarjeta gráfica no recuperó el control de sus ventiladores",
+      notHeard: "Calibración detenida: el micrófono no oye diferencia entre ventiladores lentos y rápidos",
+      cancelled: "Se canceló la calibración",
+      hardLimit: "La calibración se detuvo: la {sensor} alcanzó su límite de seguridad",
+      sensorLost: "La calibración se detuvo: la {sensor} dejó de informarse",
+      appSilent: "La calibración se detuvo: la aplicación dejó de responder",
+      deviceLost: "La calibración se detuvo: desapareció un grupo de ventiladores",
+      resumed: "La calibración se detuvo: el equipo entró en suspensión",
+      timeout: "La calibración se detuvo: duró demasiado",
+      stalled: "La calibración se detuvo: la tarea de calibración del daemon dejó de responder",
+    },
+    finding: {
+      partsMostly:
+        "{group} enfría otras partes más que la CPU: {parts}. Hasta {celsius} °C más con estos ventiladores lentos. Todos los modos hacen que respondan también a esas partes",
+      partsToo: "{group} también enfría: {parts}. Hasta {celsius} °C más con estos ventiladores lentos. Todos los modos hacen que respondan también a esas partes",
+      rampFixed:
+        "{group} suena por un momento {db} dB más fuerte que a su velocidad final cuando acelera de golpe. Acelerar más despacio lo evita, así que Silencioso y Equilibrado lo hacen",
+      rampAlways: "{group} suena por un momento {db} dB más fuerte que a su velocidad final cuando acelera, incluso despacio",
+      soundLoudestGroup: "{group} es la parte más ruidosa a la velocidad máxima: hace que el PC suene {db} dB más fuerte que al mínimo",
+      soundLoudestPump: "La bomba es la parte más ruidosa a la velocidad máxima: hace que el PC suene {db} dB más fuerte que al mínimo",
+      soundFanLouder:
+        "El ventilador {fan} de {group} suena {db} dB más fuerte que los demás de su grupo. Puede ser el más cercano al micrófono, o estar desgastado",
+      soundFanTone:
+        "El ventilador {fan} de {group} hace un tono que los demás no hacen, cerca de {hz} Hz a la velocidad máxima. Puede ser un rodamiento desgastado o algo que lo roza",
+      soundAmplified:
+        "{first} y {second} se amplifican entre sí entre el {low}% y el {high}%: juntos suenan {db} dB más fuerte que la suma de sus ruidos",
+      soundAmplifiedKept:
+        "{first} y {second} se amplifican entre sí entre el {low}% y el {high}%: juntos suenan {db} dB más fuerte que la suma de sus ruidos. Silencioso y Equilibrado los mantienen ahí a velocidades distintas",
+      soundCardSkipped:
+        "La tarjeta gráfica estaba caliente u ocupada, así que no se escucharon sus ventiladores. Ejecuta de nuevo la parte Sonido cuando esté fría y sin carga",
+      soundAmplifiedPump:
+        "Los ventiladores y la bomba se amplifican entre sí cuando los ventiladores van entre el {low}% y el {high}%: juntos suenan {db} dB más fuerte que la suma de sus ruidos",
+      soundCard:
+        "Los ventiladores de la tarjeta gráfica hacen que el PC suene {db} dB más fuerte al {percent}% y {full} dB a velocidad máxima",
+      soundPumpUnheard: "La bomba no se oye hasta el {percent}% de su intervalo, así que ningún modo la baja de ahí",
+      soundUnsure:
+        "La habitación tenía demasiado ruido o cambió durante {count} de {total} mediciones de sonido. Repite la parte Sonido cuando haya más silencio",
+      slowFan: "El ventilador {fan} de {group} gira mucho más lento que los demás o no gira",
+      fansStopLow:
+        "Los ventiladores de {group} se detienen al {percent} % o menos, así que todos los modos los mantienen al {min} % o más",
+      ineffectiveGroup:
+        "{group} no cambió ninguna temperatura en más de 1 °C, así que todos los modos lo mantienen lento",
+      humBand: "{group} zumba entre {low} y {high} rpm; los modos saltan ese intervalo",
+      inaudibleBelow:
+        "{group} suena menos que la habitación hasta el {percent} %; hacerlo girar más lento no aporta nada",
+      littleGainAbove: "Hacer girar {group} a más del {percent} % baja las temperaturas menos de medio grado",
+      limitReached:
+        "La {sensor} alcanzó {celsius} °C durante la prueba, así que ningún modo hace girar los ventiladores tan lento a plena carga",
+      limitAtFullSpeed:
+        "La {sensor} alcanzó {celsius} °C con todos los ventiladores a velocidad máxima, así que esa parte de la prueba terminó antes",
+      cpuLimited:
+        "La CPU se mantiene sola a {celsius} °C a plena carga cediendo potencia, hagan lo que hagan los ventiladores. Con ventiladores más lentos pierde velocidad en lugar de calentarse: cerca del {percent} % de su potencia con los ventiladores al mínimo",
+      loopUnreadable:
+        "La CPU se quedó a la misma temperatura con cualquier velocidad de ventilador y este equipo no informa de nada más con lo que juzgar su refrigeración, así que los resultados de la CPU dicen poco",
+      partLoadLimited:
+        "Incluso con carga parcial, la CPU alcanzó {celsius} °C, donde se limita sola, así que no se pudo medir bien lo que hace cada grupo de ventiladores. Repite la prueba cuando la habitación esté más fría",
+      roomWarmed:
+        "El equipo estuvo {celsius} °C más caliente al final de la prueba de la CPU que al principio con las mismas velocidades de ventilador, como ocurre cuando una habitación se calienta durante una prueba larga. Los resultados lo tienen en cuenta",
+      roomCooled:
+        "El equipo estuvo {celsius} °C más frío al final de la prueba de la CPU que al principio con las mismas velocidades de ventilador, porque la habitación se enfrió. Los resultados lo tienen en cuenta",
+      roomUnsteady:
+        "Las mismas velocidades de ventilador dieron lecturas con {celsius} °C de diferencia al principio y al final de la prueba de la CPU, demasiado para tenerlo en cuenta. Los resultados de la CPU son menos fiables; repite la prueba cuando la temperatura de la habitación sea estable",
+      partLoadHotter:
+        "Con {threads} hilos ocupados, la CPU estuvo un {percent} % más caliente por cada vatio que a plena carga. Las predicciones para cargas más ligeras usan esa cifra",
+      partLoadCooler:
+        "Con {threads} hilos ocupados, la CPU estuvo un {percent} % más fría por cada vatio que a plena carga. Las predicciones para cargas más ligeras usan esa cifra",
+      boardLimit:
+        "{sensor} alcanzó {celsius} °C con carga y los ventiladores al {speeds} %, así que ningún modo los hace girar tan lento a plena carga",
+      boardLimitFullSpeed:
+        "{sensor} alcanzó {celsius} °C con carga y todos los ventiladores a velocidad máxima. Los ventiladores no pueden bajarla; revisa el flujo de aire a su alrededor",
+      pumpTunedDegrees:
+        "Bajar la bomba al mínimo cuesta cerca de {celsius} °C a plena carga. Cada modo hace girar la bomba tan lento como se lo permite",
+      pumpTunedPower:
+        "Bajar la bomba al mínimo le cuesta a la CPU cerca del {percent} % de su potencia a plena carga. Cada modo hace girar la bomba tan lento como se lo permite",
+      pumpFree:
+        "Bajar la bomba al mínimo no cuesta nada medible, así que todos los modos salvo Máximo la hacen girar lento",
+      pumpLimit:
+        "Con la bomba al {percent} % de su rango se alcanzó un límite de temperatura a plena carga, así que ningún modo la hace girar tan lento con carga",
+      pumpSkippedNotFollowing:
+        "La bomba no llegó a velocidad máxima cuando se le pidió, así que se dejó como estaba y no se ajustó",
+      pumpSkippedNoCpuStep: "El paso de CPU no dio un resultado utilizable, así que la bomba no se ajustó",
+      cpuLoadHalved:
+        "La CPU alcanzó {celsius} °C con todos los ventiladores a velocidad máxima, así que la prueba de CPU usó la mitad de los núcleos",
+      cpuPhaseSkipped:
+        "La CPU alcanzó {celsius} °C a velocidad máxima incluso con la mitad de los núcleos, así que se omitió la prueba de CPU",
+      groupUntuned:
+        "{group} no tuvo efecto sobre la CPU y se dejó como estaba. Ejecuta el paso de gráficos para ajustarlo",
+      coolsWorse:
+        "La CPU se calienta ahora un {percent}% más con la misma potencia que en la prueba completa. Busca polvo y ventiladores que giren despacio y, si eso no ayuda, vuelve a ejecutar la parte Ventiladores y CPU",
+      coolsTheSame:
+        "La calibración rápida no encontró un cambio claro en la refrigeración desde la prueba completa",
+      quickOnly:
+        "Estos modos vienen de una calibración rápida. Trata igual a todos los grupos de ventiladores y solo estima dónde se estabilizan las temperaturas. La prueba completa, empezando por Ventiladores y CPU, averigua qué hace cada grupo",
+      hotSinceFullTest:
+        "La calibración rápida llegó a un límite de temperatura que la prueba completa no alcanzó con las mismas velocidades. Busca polvo, ventiladores parados y una bomba que no funcione, y luego vuelve a ejecutar la parte Ventiladores y CPU",
+      fanDead: "El ventilador {fan} de {group} no giró ni a velocidad máxima en la calibración rápida. Revísalo, y también su cable",
+      gpuLoadUnsteady:
+        "La carga gráfica fue inestable, así que los resultados de la tarjeta gráfica son menos fiables",
+      aioHeaderFans:
+        "Los ventiladores conectados a la refrigeración líquida no se ajustan y pueden haber alterado los resultados",
+      lowConfidence:
+        "Los grupos de ventiladores no actúan de forma independiente (el punto de control se desvió {celsius} °C), así que los resultados son menos fiables. Una calibración completa mide más puntos",
+      microphoneNoDifference:
+        "No se usó el micrófono: la velocidad máxima no sonó claramente más fuerte que una velocidad baja. Puede que tenga nivelación automática, que esté demasiado lejos o que la habitación sea demasiado ruidosa",
+      microphoneTooNoisy: "No se usó el micrófono: la habitación era demasiado ruidosa o variable para medir",
+      microphoneUnavailable: "No se usó el micrófono: no llegaron lecturas",
+    },
+  },
 };
 
 export default messages;

@@ -98,6 +98,7 @@ export default {
     curveShared: "Changes apply wherever this curve is used. Rename it or change its temperature source on the Fans page.",
     openFans: "Open the Fans page",
     fanTemperature: "Temperature for these fans",
+    pumpCurveOfMode: "Follows the curve of the {mode} cooling mode",
     pumpOwnCurve: "Follows the pump's own curve",
     pumpCurveScale: "This curve belongs to the pump. 0% is the pump's slowest speed and 100% its fastest.",
     pumpCurveMissing: "This pump has no curve yet, so it runs at full speed.",

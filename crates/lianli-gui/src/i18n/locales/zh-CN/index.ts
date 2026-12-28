@@ -10,6 +10,7 @@ import lcd from "./lcd";
 import motion from "./motion";
 import fans from "./fans";
 import rgb from "./rgb";
+import tuning from "./tuning";
 import editor from "./editor";
 import findings from "./findings";
 import backend from "./backend";
@@ -26,6 +27,7 @@ const messages: typeof en = {
   motion,
   fans,
   rgb,
+  tuning,
   editor,
   findings,
   backend,

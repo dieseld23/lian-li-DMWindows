@@ -342,6 +342,64 @@ pub enum IpcRequest {
     GetPixelCleanPreparation {
         session_id: u64,
     },
+    GetTuningStatus,
+    GetCoolingProfile,
+    /// How long a calibration with these options would take on this PC.
+    /// Returns `{ "seconds": n }`, the figure a run started now would show.
+    EstimateTuning {
+        options: crate::tuning::TuningOptions,
+    },
+    /// Lines of a part's second-by-second log from `offset`, at most 500.
+    /// Returns `{ "lines": [..], "total": n }`.
+    GetTuningLog {
+        part: crate::tuning::TuningPart,
+        #[serde(default)]
+        offset: usize,
+        limit: usize,
+    },
+    /// The room's temperature as the user read it. `None` clears it.
+    NoteRoomTemperature {
+        part: crate::tuning::TuningPart,
+        moment: crate::tuning::RoomMoment,
+        #[serde(default)]
+        celsius: Option<f32>,
+    },
+    /// What the user wrote about their PC. Returns a `PcDescriptionView`.
+    GetPcDescription,
+    SetPcDescription {
+        description: crate::pc_description::PcDescription,
+    },
+    /// The files an AI works from, without the logs, which `GetTuningLog`
+    /// gives in pages. Returns `{ "files": [{ "name", "text" }], "parts": [..] }`.
+    ExportCooling,
+    /// What each part of the PC sounded like, for drawing. Returns
+    /// `SoundPictures`.
+    GetSoundPictures,
+    /// What an answer would become. Changes nothing. Returns an `ImportedSet`.
+    CheckCoolingAnswer {
+        text: String,
+    },
+    /// Offer an answer's modes in place of the app's own.
+    ImportCoolingAnswer {
+        text: String,
+    },
+    /// Go back to the modes the app worked out itself.
+    DropImportedModes,
+    /// Begin a cooling calibration. Returns `{ "run_id": n }`.
+    StartTuning {
+        options: crate::tuning::TuningOptions,
+    },
+    /// The app's once-a-second heartbeat for a running calibration. Returns the status.
+    TuningClientUpdate {
+        update: crate::tuning::TuningClientUpdate,
+    },
+    CancelTuning {
+        run_id: u64,
+    },
+    /// Write a calibrated mode's fan curves and assignments to the configuration.
+    ApplyCoolingMode {
+        mode: crate::tuning::CoolingMode,
+    },
 }
 
 impl IpcRequest {
@@ -383,6 +441,14 @@ impl IpcRequest {
             | Self::StartCatalogReview { .. }
             | Self::GetCatalogReview { .. }
             | Self::PreviewStateBackup { .. }
+            | Self::GetTuningStatus
+            | Self::GetCoolingProfile
+            | Self::EstimateTuning { .. }
+            | Self::GetTuningLog { .. }
+            | Self::GetPcDescription
+            | Self::ExportCooling
+            | Self::GetSoundPictures
+            | Self::CheckCoolingAnswer { .. }
             | Self::GetScreenPosition { .. } => true,
             Self::Guarded { .. }
             | Self::StartCatalogRemoval { .. }
@@ -433,6 +499,14 @@ impl IpcRequest {
             | Self::StartPixelClean { .. }
             | Self::StopPixelClean { .. }
             | Self::UploadStartupImage { .. }
+            | Self::NoteRoomTemperature { .. }
+            | Self::SetPcDescription { .. }
+            | Self::ImportCoolingAnswer { .. }
+            | Self::DropImportedModes
+            | Self::StartTuning { .. }
+            | Self::TuningClientUpdate { .. }
+            | Self::CancelTuning { .. }
+            | Self::ApplyCoolingMode { .. }
             | Self::CancelStartupImage { .. } => false,
         }
     }
@@ -946,5 +1020,125 @@ mod quantity_tests {
         malformed["params"]["config"]["ene6k77"]["6243168001"]["fan_quantities"] =
             serde_json::json!({"hid:6243168001:port2": 3});
         assert!(serde_json::from_value::<IpcRequest>(malformed).is_err());
+    }
+}
+
+#[cfg(test)]
+mod tuning_tests {
+    use super::*;
+    use crate::tuning::{CoolingMode, TuningClientUpdate, TuningDepth, TuningOptions, TuningPart};
+
+    fn requests() -> Vec<(IpcRequest, bool)> {
+        vec![
+            (IpcRequest::GetTuningStatus, true),
+            (IpcRequest::GetCoolingProfile, true),
+            (IpcRequest::GetPcDescription, true),
+            (IpcRequest::ExportCooling, true),
+            (IpcRequest::GetSoundPictures, true),
+            (
+                IpcRequest::CheckCoolingAnswer {
+                    text: String::new(),
+                },
+                true,
+            ),
+            (
+                IpcRequest::ImportCoolingAnswer {
+                    text: String::new(),
+                },
+                false,
+            ),
+            (IpcRequest::DropImportedModes, false),
+            (
+                IpcRequest::SetPcDescription {
+                    description: Default::default(),
+                },
+                false,
+            ),
+            (
+                IpcRequest::GetTuningLog {
+                    part: TuningPart::Game,
+                    offset: 500,
+                    limit: 500,
+                },
+                true,
+            ),
+            (
+                IpcRequest::NoteRoomTemperature {
+                    part: TuningPart::FansCpu,
+                    moment: crate::tuning::RoomMoment::End,
+                    celsius: Some(22.5),
+                },
+                false,
+            ),
+            (
+                IpcRequest::EstimateTuning {
+                    options: TuningOptions {
+                        part: TuningPart::FansCpu,
+                        depth: TuningDepth::Thorough,
+                        use_microphone: false,
+                        include_gpu: true,
+                        include_pump: false,
+                        include_card: false,
+                        microphone: None,
+                    },
+                },
+                true,
+            ),
+            (
+                IpcRequest::StartTuning {
+                    options: TuningOptions {
+                        part: TuningPart::Whole,
+                        depth: TuningDepth::Quick,
+                        use_microphone: true,
+                        include_gpu: false,
+                        include_pump: false,
+                        include_card: false,
+                        microphone: None,
+                    },
+                },
+                false,
+            ),
+            (
+                IpcRequest::TuningClientUpdate {
+                    update: TuningClientUpdate {
+                        run_id: 3,
+                        cpu_load_running: true,
+                        loudness: None,
+                        action: None,
+                    },
+                },
+                false,
+            ),
+            (IpcRequest::CancelTuning { run_id: 3 }, false),
+            (
+                IpcRequest::ApplyCoolingMode {
+                    mode: CoolingMode::Quiet,
+                },
+                false,
+            ),
+        ]
+    }
+
+    #[test]
+    fn tuning_requests_round_trip_and_classify() {
+        for (request, read_only) in requests() {
+            let json = serde_json::to_string(&request).unwrap();
+            assert!(json.contains("\"method\""));
+            let back: IpcRequest = serde_json::from_str(&json).unwrap();
+            assert_eq!(serde_json::to_string(&back).unwrap(), json);
+            assert_eq!(back.is_read_only(), read_only, "{json}");
+        }
+    }
+
+    #[test]
+    fn start_accepts_the_app_side_json_shape() {
+        let request: IpcRequest = serde_json::from_str(
+            r#"{"method":"StartTuning","params":{"options":{"depth":"thorough"}}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            request,
+            IpcRequest::StartTuning { options } if options.include_gpu && !options.use_microphone
+        ));
     }
 }

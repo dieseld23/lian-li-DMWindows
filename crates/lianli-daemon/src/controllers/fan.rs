@@ -1,11 +1,14 @@
 #[cfg(test)]
 use super::cooling::TEMPERATURE_GRACE;
 use super::cooling::{
-    channel_reading, current_curve_temperatures, curve_sources, mark_evaluated, FirstSamples,
-    TemperatureState,
+    channel_reading, current_curve_temperatures, curve_sources, leg_response, mark_evaluated,
+    ChannelId, FirstSamples, Following, ResponseChannels, SeldomReadings, TemperatureState,
+    MOST_LEGS,
 };
+use super::fan_override::{with_override_groups, FanOverrides};
 use crate::service::suspend::ResumeWatch;
 use crate::service::DaemonEvent;
+use crate::tuning::board_watch::BoardWatch;
 use lianli_devices::traits::FanDevice;
 use lianli_devices::wireless::{build_payload, SensorSnapshot, WirelessController};
 use lianli_shared::fan::{interpolate_curve, FanConfig, FanCurve, FanGroup, FanSpeed};
@@ -32,6 +35,7 @@ pub struct FanController {
     daemon_tx: Option<Sender<DaemonEvent>>,
     curve_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
     channel_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
+    overrides: Arc<FanOverrides>,
 }
 
 impl FanController {
@@ -81,7 +85,14 @@ impl FanController {
             daemon_tx,
             curve_temperatures: Arc::default(),
             channel_temperatures: Arc::default(),
+            overrides: Arc::default(),
         }
+    }
+
+    /// Shares the temporary speeds a calibration sets, which outlive this controller.
+    pub fn with_overrides(mut self, overrides: Arc<FanOverrides>) -> Self {
+        self.overrides = overrides;
+        self
     }
 
     pub fn start(&mut self) {
@@ -97,6 +108,7 @@ impl FanController {
             rgb_drift_interval: self.rgb_drift_interval,
             curve_temperatures: Arc::clone(&self.curve_temperatures),
             channel_temperatures: Arc::clone(&self.channel_temperatures),
+            overrides: Arc::clone(&self.overrides),
         };
         let thread = thread::spawn(move || fan_control_thread(inputs));
 
@@ -123,7 +135,11 @@ struct FanControlInputs {
     rgb_drift_interval: Duration,
     curve_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
     channel_temperatures: Arc<Mutex<HashMap<String, CurveTemperature>>>,
+    overrides: Arc<FanOverrides>,
 }
+
+/// How long the last pass at shutdown may take over all devices.
+const LAST_PASS_LIMIT: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct FanSensors {
@@ -131,6 +147,8 @@ struct FanSensors {
     commands: sensors::CommandSampler,
     missing_curves: HashMap<String, TemperatureState>,
     evaluated_curves: HashSet<String>,
+    responses: ResponseChannels,
+    seldom: SeldomReadings,
 }
 
 fn fan_control_thread(inputs: FanControlInputs) {
@@ -146,6 +164,7 @@ fn fan_control_thread(inputs: FanControlInputs) {
         rgb_drift_interval,
         curve_temperatures,
         channel_temperatures,
+        overrides,
     } = inputs;
     let all_sensors = all_sensors.as_slice();
     let update_interval = Duration::from_millis(config.update_interval_ms.clamp(100, 10_000));
@@ -195,6 +214,7 @@ fn fan_control_thread(inputs: FanControlInputs) {
     };
     let mut first_samples = FirstSamples::new(sampled_sources(), Instant::now());
     let mut resume_watch = ResumeWatch::new();
+    let mut board_watch = BoardWatch::for_groups(&config.speeds, all_sensors, Instant::now());
 
     // Auto-detect CPU/GPU temp sensors for the wireless LCD clock-sync payload.
     let cpu_temp_source = picker::find_default_cpu_temp(all_sensors);
@@ -311,6 +331,7 @@ fn fan_control_thread(inputs: FanControlInputs) {
         if resume_watch.resumed() {
             first_samples = FirstSamples::new(sampled_sources(), now);
             temperatures.clear();
+            sensor_cache.responses.clear();
             curve_temperatures.lock().clear();
             channel_temperatures.lock().clear();
         }
@@ -319,7 +340,13 @@ fn fan_control_thread(inputs: FanControlInputs) {
                 read_temperature(source, &mut sensor_cache, all_sensors, &wired)
             });
         let since_last = now.duration_since(last_update);
-        if since_last < update_interval
+        // An override is renewed every second and must be honoured at that pace.
+        let interval = if overrides.any_active(now) {
+            update_interval.min(Duration::from_secs(1))
+        } else {
+            update_interval
+        };
+        if since_last < interval
             && !samples_arrived
             && !temperatures.values().any(|state| state.needs_poll(now))
         {
@@ -333,6 +360,9 @@ fn fan_control_thread(inputs: FanControlInputs) {
         let mut channels = HashMap::new();
 
         let mut wireless_pwm_changed = false;
+        if let Some(watch) = board_watch.as_mut() {
+            watch.refresh(tick_start, lianli_shared::sensors::enumerate_sensors);
+        }
 
         // RF bound wired devices are driven via the wireless path
         let bound_wireless_macs: HashSet<[u8; 6]> = wireless
@@ -340,7 +370,8 @@ fn fan_control_thread(inputs: FanControlInputs) {
             .map(|w| w.devices().iter().map(|d| d.mac).collect())
             .unwrap_or_default();
 
-        for (group_idx, group) in config.speeds.iter().enumerate() {
+        let groups = with_override_groups(&config, &overrides.device_ids());
+        for (group_idx, group) in groups.iter().enumerate() {
             let is_wireless = group
                 .device_id
                 .as_ref()
@@ -360,14 +391,21 @@ fn fan_control_thread(inputs: FanControlInputs) {
                 }
             }
 
-            if group.speeds.iter().any(FanSpeed::is_off)
-                || (!is_wireless && group.speeds.iter().any(|s| s.is_mb_sync()))
-            {
+            let forced = group
+                .device_id
+                .as_deref()
+                .and_then(|id| overrides.effective_each(id, tick_start));
+            let synthetic = group_idx >= config.speeds.len();
+            let plan = plan_group(group, is_wireless, forced, synthetic);
+            if plan == GroupPlan::Skip {
                 continue;
             }
 
             // SLV3 hardware sync: all slots must be MB sync, send [6,6,6,6]
-            if is_wireless && group.speeds.iter().all(|s| s.is_mb_sync()) {
+            if plan == GroupPlan::Configured
+                && is_wireless
+                && group.speeds.iter().all(|s| s.is_mb_sync())
+            {
                 if let Some(ref device_id) = group.device_id {
                     if let Some(ref w) = wireless {
                         let mac_str = device_id.strip_prefix("wireless:").unwrap_or(device_id);
@@ -390,38 +428,63 @@ fn fan_control_thread(inputs: FanControlInputs) {
             }
 
             let own_sensor = group.temp_source.as_ref();
-            if group.speeds.iter().any(|speed| match speed {
-                FanSpeed::Curve(name) => curves
-                    .get(name)
-                    .is_some_and(|curve| first_samples.is_pending(&curve.source_for(own_sensor))),
-                _ => false,
-            }) {
-                continue;
+            let speeds = match plan {
+                GroupPlan::Forced(speeds) => speeds,
+                _ => {
+                    if group.speeds.iter().any(|speed| match speed {
+                        FanSpeed::Curve(name) => curves.get(name).is_some_and(|curve| {
+                            let further = curve.also.iter().filter(|leg| leg.required);
+                            first_samples.is_pending(&curve.source_for(own_sensor))
+                                || further
+                                    .map(|leg| &leg.source)
+                                    .any(|source| first_samples.is_pending(source))
+                        }),
+                        _ => false,
+                    }) {
+                        continue;
+                    }
+                    let speeds = calculate_fan_speeds(
+                        group,
+                        &curves,
+                        &mut sensor_cache,
+                        &mut temperatures,
+                        all_sensors,
+                        FanHysteresis {
+                            previous: fan_states.get(&group_idx),
+                            temperature: config.hysteresis_temp,
+                            pwm: config.hysteresis_pwm,
+                            group_index: group_idx,
+                            now: tick_start,
+                        },
+                        &wired,
+                    );
+                    match &board_watch {
+                        Some(watch) => watch.raise(group, speeds),
+                        None => speeds,
+                    }
+                }
+            };
+            let is_forced = matches!(plan, GroupPlan::Forced(_));
+
+            let group_temp = if is_forced {
+                None
+            } else {
+                group.speeds.iter().find_map(|s| match s {
+                    FanSpeed::Curve(name) => curves
+                        .get(name)
+                        .and_then(|c| temperatures.get(&c.source_for(own_sensor)))
+                        .and_then(|state| state.current),
+                    _ => None,
+                })
+            };
+            if !is_forced {
+                channels.extend(group_channel(
+                    group,
+                    &curves,
+                    &temperatures,
+                    &sensor_cache.responses,
+                ));
             }
-
-            let speeds = calculate_fan_speeds(
-                group,
-                &curves,
-                &mut sensor_cache,
-                &mut temperatures,
-                all_sensors,
-                FanHysteresis {
-                    previous: fan_states.get(&group_idx),
-                    temperature: config.hysteresis_temp,
-                    pwm: config.hysteresis_pwm,
-                    now: tick_start,
-                },
-                &wired,
-            );
-
-            let group_temp = group.speeds.iter().find_map(|s| match s {
-                FanSpeed::Curve(name) => curves
-                    .get(name)
-                    .and_then(|c| temperatures.get(&c.source_for(own_sensor)))
-                    .and_then(|state| state.current),
-                _ => None,
-            });
-            channels.extend(group_channel(group, &curves, &temperatures));
 
             let pwm_changed = fan_states
                 .get(&group_idx)
@@ -453,12 +516,13 @@ fn fan_control_thread(inputs: FanControlInputs) {
                             debug!("Skipping RF-bound wired device {device_id}");
                             continue;
                         }
-                        let stop = dev.stop_pwm();
-                        let mapped = map_stop(&speeds, stop);
-                        failures.record(
+                        apply_wired(
+                            dev.as_ref(),
                             device_id,
-                            "set fan speed",
-                            dev.set_fan_speed(port, mapped[0]),
+                            Some(port),
+                            &speeds,
+                            is_forced,
+                            &mut failures,
                         );
                     } else {
                         failures.record(device_id, "set fan speed", Err("device not found"));
@@ -474,12 +538,14 @@ fn fan_control_thread(inputs: FanControlInputs) {
                         debug!("Skipping RF-bound wired device {device_id}");
                         continue;
                     }
-                    let stop = dev.stop_pwm();
-                    let mapped = map_stop(&speeds, stop);
-                    failures.record(device_id, "set fan speeds", dev.set_fan_speeds(&mapped));
-                    if dev.has_pump_control() {
-                        failures.record(device_id, "set pump speed", dev.set_pump_speed(mapped[3]));
-                    }
+                    apply_wired(
+                        dev.as_ref(),
+                        device_id,
+                        None,
+                        &speeds,
+                        is_forced,
+                        &mut failures,
+                    );
                 } else {
                     failures.record(device_id, "set fan speeds", Err("device not found"));
                 }
@@ -499,8 +565,13 @@ fn fan_control_thread(inputs: FanControlInputs) {
             thread::sleep(Duration::from_millis(5));
         }
 
-        let published =
-            current_curve_temperatures(&sensor_cache.evaluated_curves, &curves, &temperatures);
+        sensor_cache.responses.end_tick(tick_start);
+        let published = current_curve_temperatures(
+            &sensor_cache.evaluated_curves,
+            &curves,
+            &temperatures,
+            &sensor_cache.responses,
+        );
         *curve_temperatures.lock() = published;
         *channel_temperatures.lock() = channels;
 
@@ -525,7 +596,110 @@ fn fan_control_thread(inputs: FanControlInputs) {
         }
     }
 
+    if lianli_transport::usb::shutting_down() {
+        lianli_transport::usb::with_teardown_io(LAST_PASS_LIMIT, || {
+            send_last_overrides(&overrides, &wireless, &wired);
+        });
+    }
     info!("Fan control thread stopped");
+}
+
+/// Fans keep the speed they were told last once the daemon is gone. One that
+/// a calibration held slow is sent what its run left behind, full speed.
+fn send_last_overrides(
+    overrides: &FanOverrides,
+    wireless: &Option<Arc<WirelessController>>,
+    wired: &HashMap<String, Box<dyn FanDevice>>,
+) {
+    let mut failures = super::failure_log::FailureLog::default();
+    for id in overrides.device_ids() {
+        let Some(speeds) = overrides.effective_each(&id, Instant::now()) else {
+            continue;
+        };
+        if let (Some(mac), Some(w)) = (id.strip_prefix("wireless:"), wireless) {
+            let found = w.devices().into_iter().find(|known| known.mac_str() == mac);
+            if let Some(device) = found {
+                failures.record(
+                    &id,
+                    "send the last fan speed",
+                    w.send_last_fan_speeds(&device.mac, &speeds),
+                );
+            }
+        } else if let Some(device) = wired.get(&id) {
+            apply_wired(device.as_ref(), &id, None, &speeds, true, &mut failures);
+        } else if let Some((base, port)) = id.rsplit_once(":port") {
+            if let (Some(device), Ok(port)) = (wired.get(base), port.parse::<u8>()) {
+                apply_wired(
+                    device.as_ref(),
+                    &id,
+                    Some(port),
+                    &speeds,
+                    true,
+                    &mut failures,
+                );
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GroupPlan {
+    Skip,
+    /// An override replaces whatever the group is configured to do.
+    Forced([u8; 4]),
+    Configured,
+}
+
+/// `synthetic` marks a group that exists only to carry an override. Its
+/// placeholder speeds are zero, so once the override is gone it must not be
+/// driven at all: the list of overrides and each override's value are read at
+/// different moments within a tick.
+fn plan_group(
+    group: &FanGroup,
+    is_wireless: bool,
+    forced: Option<[u8; 4]>,
+    synthetic: bool,
+) -> GroupPlan {
+    if let Some(pwm) = forced {
+        return GroupPlan::Forced(pwm);
+    }
+    if synthetic
+        || group.speeds.iter().any(FanSpeed::is_off)
+        || (!is_wireless && group.speeds.iter().any(|s| s.is_mb_sync()))
+    {
+        GroupPlan::Skip
+    } else {
+        GroupPlan::Configured
+    }
+}
+
+/// Writes one wired device, or one of its ports. An override never reaches a
+/// device with a pump: its fourth slot is the pump.
+fn apply_wired(
+    dev: &dyn FanDevice,
+    device_id: &str,
+    port: Option<u8>,
+    speeds: &[u8; 4],
+    forced: bool,
+    failures: &mut super::failure_log::FailureLog,
+) {
+    if forced && dev.has_pump_control() {
+        return;
+    }
+    let mapped = map_stop(speeds, dev.stop_pwm());
+    match port {
+        Some(port) => failures.record(
+            device_id,
+            "set fan speed",
+            dev.set_fan_speed(port, mapped[0]),
+        ),
+        None => {
+            failures.record(device_id, "set fan speeds", dev.set_fan_speeds(&mapped));
+            if dev.has_pump_control() {
+                failures.record(device_id, "set pump speed", dev.set_pump_speed(mapped[3]));
+            }
+        }
+    }
 }
 
 fn map_stop(speeds: &[u8; 4], stop: u8) -> [u8; 4] {
@@ -614,6 +788,7 @@ struct FanHysteresis<'a> {
     previous: Option<&'a FanState>,
     temperature: f32,
     pwm: u8,
+    group_index: usize,
     now: Instant,
 }
 
@@ -622,6 +797,7 @@ fn group_channel(
     group: &FanGroup,
     curves: &HashMap<String, FanCurve>,
     temperatures: &HashMap<SensorSource, TemperatureState>,
+    responses: &ResponseChannels,
 ) -> Option<(String, CurveTemperature)> {
     let own_sensor = group.temp_source.clone()?;
     let follows_curve =
@@ -629,10 +805,17 @@ fn group_channel(
     if !group.speeds.iter().any(follows_curve) {
         return None;
     }
-    Some((
-        group.device_id.clone()?,
-        channel_reading(own_sensor, temperatures)?,
-    ))
+    let device = group.device_id.clone()?;
+    let followed = responses.followed_by_fans(&device, &own_sensor);
+    Some((device, channel_reading(own_sensor, temperatures, followed)?))
+}
+
+/// Groups without a device share the empty name, so the slot carries the group too.
+fn response_channel(group: &FanGroup, group_index: usize, slot: usize) -> ChannelId<'_> {
+    ChannelId {
+        device: group.device_id.as_deref().unwrap_or(""),
+        slot: (group_index * 4 + slot) as u16,
+    }
 }
 
 fn calculate_fan_speeds(
@@ -669,28 +852,52 @@ fn calculate_fan_speeds(
                     mark_evaluated(&mut sensor_cache.evaluated_curves, curve_name);
                 }
                 let source = curve.source_for(own_sensor);
-                let state = temperatures.entry(source.clone()).or_default();
-                if state.checked_at != Some(hysteresis.now) {
-                    let previous_fallback = state.fallback;
-                    let reading = read_temperature(&source, sensor_cache, all_sensors, wired);
-                    state.update_reading(reading, hysteresis.now, 0.3);
-                    if state.fallback && !previous_fallback {
-                        warn!(
-                            ?source,
-                            "Temperature unavailable. Affected cooling channels use 100% speed"
-                        );
-                    } else if state.recovered {
-                        info!(?source, "Temperature recovered. Resuming cooling curves");
-                    }
-                }
+                let channel = response_channel(group, hysteresis.group_index, i);
+                let further = further_pwm(
+                    curve,
+                    channel,
+                    sensor_cache,
+                    temperatures,
+                    all_sensors,
+                    wired,
+                    hysteresis.now,
+                );
+                refresh_temperature(
+                    &source,
+                    sensor_cache,
+                    temperatures,
+                    all_sensors,
+                    wired,
+                    hysteresis.now,
+                );
+                let state = &temperatures[&source];
                 let Some(temp) = state.current else {
+                    sensor_cache.responses.forget(channel);
                     pwm_values[i] = 255;
                     continue;
                 };
+                if let Some(response) = &curve.response {
+                    let following = Following {
+                        curve: curve_name,
+                        source: &source,
+                        response,
+                        points: &curve.curve,
+                    };
+                    let percent = sensor_cache.responses.percent(
+                        channel,
+                        following,
+                        state.unsmoothed().unwrap_or(temp),
+                        hysteresis.now,
+                    );
+                    pwm_values[i] = ((percent * 2.55) as u8).max(further);
+                    continue;
+                }
                 let speed_percent = interpolate_curve(&curve.curve, temp);
                 let target_pwm = (speed_percent * 2.55) as u8;
 
-                let pwm = match hysteresis.previous {
+                // Hysteresis knows only the curve's own temperature, so what
+                // the others ask for is not held back by it.
+                let own_pwm = match hysteresis.previous {
                     Some(previous) if !state.recovered => apply_hysteresis(
                         target_pwm,
                         temp,
@@ -701,6 +908,7 @@ fn calculate_fan_speeds(
                     ),
                     _ => target_pwm,
                 };
+                let pwm = own_pwm.max(further);
 
                 debug!("Fan {i}: Temp {temp:.1}C, Speed {speed_percent:.0}%, PWM {pwm}");
                 pwm
@@ -709,6 +917,95 @@ fn calculate_fan_speeds(
     }
 
     pwm_values
+}
+
+/// Reads a source a curve depends on, once a tick.
+fn refresh_temperature(
+    source: &SensorSource,
+    sensor_cache: &mut FanSensors,
+    temperatures: &mut HashMap<SensorSource, TemperatureState>,
+    all_sensors: &[SensorInfo],
+    wired: &HashMap<String, Box<dyn FanDevice>>,
+    now: Instant,
+) {
+    let state = temperatures.entry(source.clone()).or_default();
+    if state.checked_at == Some(now) {
+        return;
+    }
+    let previous_fallback = state.fallback;
+    let reading = read_temperature(source, sensor_cache, all_sensors, wired);
+    state.update_reading(reading, now, 0.3);
+    if state.fallback && !previous_fallback {
+        warn!(
+            ?source,
+            "Temperature unavailable. Affected cooling channels use 100% speed"
+        );
+    } else if state.recovered {
+        info!(?source, "Temperature recovered. Resuming cooling curves");
+    }
+}
+
+/// The highest speed the curve's further temperatures ask for.
+fn further_pwm(
+    curve: &FanCurve,
+    channel: ChannelId<'_>,
+    sensor_cache: &mut FanSensors,
+    temperatures: &mut HashMap<SensorSource, TemperatureState>,
+    all_sensors: &[SensorInfo],
+    wired: &HashMap<String, Box<dyn FanDevice>>,
+    now: Instant,
+) -> u8 {
+    let response = leg_response(curve);
+    let mut most = 0u8;
+    for (index, leg) in curve.also.iter().take(MOST_LEGS).enumerate() {
+        let channel = channel.leg(index);
+        let celsius = if leg.required {
+            refresh_temperature(
+                &leg.source,
+                sensor_cache,
+                temperatures,
+                all_sensors,
+                wired,
+                now,
+            );
+            let state = &temperatures[&leg.source];
+            let Some(smoothed) = state.current else {
+                sensor_cache.responses.forget(channel);
+                return u8::MAX;
+            };
+            match response {
+                Some(_) => state.unsmoothed().unwrap_or(smoothed),
+                None => smoothed,
+            }
+        } else {
+            let mut seldom = std::mem::take(&mut sensor_cache.seldom);
+            let celsius = seldom.celsius(&leg.source, now, || {
+                read_temperature(&leg.source, sensor_cache, all_sensors, wired)
+            });
+            sensor_cache.seldom = seldom;
+            let Some(celsius) = celsius else {
+                sensor_cache.responses.forget(channel);
+                continue;
+            };
+            celsius
+        };
+        let percent = match &response {
+            Some(response) => sensor_cache.responses.percent(
+                channel,
+                Following {
+                    curve: &curve.name,
+                    source: &leg.source,
+                    response,
+                    points: &leg.curve,
+                },
+                celsius,
+                now,
+            ),
+            None => interpolate_curve(&leg.curve, celsius),
+        };
+        most = most.max((percent.clamp(0.0, 100.0) * 2.55) as u8);
+    }
+    most
 }
 
 fn read_temperature(
@@ -792,6 +1089,108 @@ mod sync_tests {
     use super::*;
 
     #[test]
+    fn override_wins_over_off_sync_and_configured_speeds() {
+        let group = |speed: FanSpeed| FanGroup {
+            device_id: Some("fan".into()),
+            temp_source: None,
+            speeds: std::array::from_fn(|_| speed.clone()),
+        };
+        let off = group(FanSpeed::Curve("off".into()));
+        let sync = group(FanSpeed::Curve(lianli_shared::fan::MB_SYNC_KEY.into()));
+        let fixed = group(FanSpeed::Constant(64));
+        assert_eq!(plan_group(&off, true, None, false), GroupPlan::Skip);
+        assert_eq!(plan_group(&sync, false, None, false), GroupPlan::Skip);
+        assert_eq!(plan_group(&fixed, true, None, false), GroupPlan::Configured);
+        for group in [&off, &sync, &fixed] {
+            assert_eq!(
+                plan_group(group, false, Some([28, 90, 28, 28]), false),
+                GroupPlan::Forced([28, 90, 28, 28])
+            );
+        }
+    }
+
+    #[test]
+    fn a_group_that_exists_only_for_an_override_is_never_driven_without_one() {
+        let config = FanConfig::default();
+        let groups =
+            super::super::fan_override::with_override_groups(&config, &["fan".to_string()]);
+        let synthetic = &groups[0];
+        assert_eq!(
+            plan_group(synthetic, true, Some([128; 4]), true),
+            GroupPlan::Forced([128; 4])
+        );
+        // The override was released between listing it and reading it.
+        assert_eq!(plan_group(synthetic, true, None, true), GroupPlan::Skip);
+        assert_eq!(plan_group(synthetic, false, None, true), GroupPlan::Skip);
+    }
+
+    struct Recorder {
+        pump: bool,
+        calls: parking_lot::Mutex<Vec<String>>,
+    }
+
+    impl FanDevice for Recorder {
+        fn set_fan_speed(&self, slot: u8, duty: u8) -> anyhow::Result<()> {
+            self.calls.lock().push(format!("fan {slot} {duty}"));
+            Ok(())
+        }
+        fn set_fan_speeds(&self, duties: &[u8]) -> anyhow::Result<()> {
+            self.calls.lock().push(format!("fans {duties:?}"));
+            Ok(())
+        }
+        fn read_fan_rpm(&self) -> anyhow::Result<Vec<u16>> {
+            Ok(Vec::new())
+        }
+        fn fan_slot_count(&self) -> u8 {
+            4
+        }
+        fn has_pump_control(&self) -> bool {
+            self.pump
+        }
+        fn set_pump_speed(&self, duty: u8) -> anyhow::Result<()> {
+            self.calls.lock().push(format!("pump {duty}"));
+            Ok(())
+        }
+    }
+
+    fn recorder(pump: bool) -> Recorder {
+        Recorder {
+            pump,
+            calls: parking_lot::Mutex::new(Vec::new()),
+        }
+    }
+
+    #[test]
+    fn an_override_never_writes_a_device_with_a_pump() {
+        let mut failures = super::super::failure_log::FailureLog::default();
+        let pump = recorder(true);
+        apply_wired(&pump, "aio", None, &[200; 4], true, &mut failures);
+        apply_wired(&pump, "aio:port0", Some(0), &[200; 4], true, &mut failures);
+        assert!(pump.calls.lock().is_empty());
+
+        apply_wired(
+            &pump,
+            "aio",
+            None,
+            &[200, 200, 200, 90],
+            false,
+            &mut failures,
+        );
+        assert_eq!(
+            *pump.calls.lock(),
+            vec!["fans [200, 200, 200, 90]", "pump 90"]
+        );
+
+        let hub = recorder(false);
+        apply_wired(&hub, "hub", None, &[200; 4], true, &mut failures);
+        apply_wired(&hub, "hub:port2", Some(2), &[150; 4], true, &mut failures);
+        assert_eq!(
+            *hub.calls.lock(),
+            vec!["fans [200, 200, 200, 200]", "fan 2 150"]
+        );
+    }
+
+    #[test]
     fn missing_curve_keeps_constant_slots_and_requests_full_speed_for_affected_slots() {
         let speeds = [
             FanSpeed::Constant(64),
@@ -809,6 +1208,7 @@ mod sync_tests {
                 previous: None,
                 temperature: 100.0,
                 pwm: 255,
+                group_index: 0,
                 now: Instant::now(),
             },
             &HashMap::new(),
@@ -863,6 +1263,9 @@ mod sync_tests {
             temp_source: Some(source.clone()),
             temp_command: String::new(),
             curve: vec![(20.0, 20.0), (100.0, 100.0)],
+            response: None,
+            also: Vec::new(),
+            from_mode: false,
         };
         let curves = HashMap::from([
             ("quiet".to_string(), curve("quiet")),
@@ -887,13 +1290,18 @@ mod sync_tests {
                 previous: None,
                 temperature: 0.0,
                 pwm: 0,
+                group_index: 0,
                 now: Instant::now(),
             },
             &HashMap::new(),
         );
 
-        let published =
-            current_curve_temperatures(&sensor_cache.evaluated_curves, &curves, &temperatures);
+        let published = current_curve_temperatures(
+            &sensor_cache.evaluated_curves,
+            &curves,
+            &temperatures,
+            &sensor_cache.responses,
+        );
 
         let lost = CurveTemperature {
             celsius: None,
@@ -921,6 +1329,9 @@ mod sync_tests {
             temp_source: Some(source.clone()),
             temp_command: String::new(),
             curve: vec![(20.0, 20.0), (100.0, 100.0)],
+            response: None,
+            also: Vec::new(),
+            from_mode: false,
         };
         let curves = HashMap::from([("test".into(), curve)]);
         let mut temperatures = HashMap::new();
@@ -941,6 +1352,7 @@ mod sync_tests {
                 previous: None,
                 temperature: 100.0,
                 pwm: 255,
+                group_index: 0,
                 now,
             },
             &HashMap::new(),
@@ -962,6 +1374,7 @@ mod sync_tests {
                 previous: Some(&previous),
                 temperature: 100.0,
                 pwm: 255,
+                group_index: 0,
                 now: recovered_at,
             },
             &HashMap::new(),
@@ -1008,6 +1421,9 @@ mod sync_tests {
                 temp_source: Some(curve_sensor.clone()),
                 temp_command: String::new(),
                 curve: vec![(20.0, 20.0), (100.0, 100.0)],
+                response: None,
+                also: Vec::new(),
+                from_mode: false,
             },
         )]);
         let now = Instant::now();
@@ -1030,6 +1446,7 @@ mod sync_tests {
                     previous: None,
                     temperature: 0.0,
                     pwm: 0,
+                    group_index: 0,
                     now,
                 },
                 &HashMap::new(),
@@ -1044,7 +1461,7 @@ mod sync_tests {
         assert_eq!(first_fan(&on_curve_sensor, &mut sensor_cache), 102);
 
         assert_eq!(
-            group_channel(&with_own, &curves, &temperatures),
+            group_channel(&with_own, &curves, &temperatures, &sensor_cache.responses),
             Some((
                 "rear".to_string(),
                 CurveTemperature {
@@ -1055,7 +1472,253 @@ mod sync_tests {
             ))
         );
         let fixed = group_on_quiet(Some(own), FanSpeed::Constant(128));
-        assert_eq!(group_channel(&fixed, &curves, &temperatures), None);
+        assert_eq!(
+            group_channel(&fixed, &curves, &temperatures, &sensor_cache.responses),
+            None
+        );
+    }
+
+    struct Rig {
+        source: SensorSource,
+        curves: HashMap<String, FanCurve>,
+        sensor_cache: FanSensors,
+        temperatures: HashMap<SensorSource, TemperatureState>,
+        start: Instant,
+        second: u64,
+    }
+
+    impl Rig {
+        /// Two curves on one sensor: "calm" has a response, "plain" has none.
+        fn new() -> Self {
+            let source = test_sensor("cpu");
+            let curve = |name: &str, response| FanCurve {
+                name: name.into(),
+                temp_source: Some(source.clone()),
+                temp_command: String::new(),
+                curve: vec![(40.0, 20.0), (85.0, 100.0)],
+                response,
+                also: Vec::new(),
+                from_mode: false,
+            };
+            let smooth = lianli_shared::fan_response::ResponsePreset::Smooth.response();
+            Self {
+                curves: HashMap::from([
+                    ("calm".to_string(), curve("calm", Some(smooth))),
+                    ("plain".to_string(), curve("plain", None)),
+                ]),
+                source,
+                sensor_cache: FanSensors::default(),
+                temperatures: HashMap::new(),
+                start: Instant::now(),
+                second: 0,
+            }
+        }
+
+        /// One tick a second later with this reading. Returns the calm and the plain slot.
+        fn tick(&mut self, group: &FanGroup, reading: Option<f32>) -> (u8, u8) {
+            self.second += 1;
+            let now = self.start + Duration::from_secs(self.second);
+            self.temperatures
+                .entry(self.source.clone())
+                .or_default()
+                .update(reading, now);
+            let pwm = calculate_fan_speeds(
+                group,
+                &self.curves,
+                &mut self.sensor_cache,
+                &mut self.temperatures,
+                &[],
+                FanHysteresis {
+                    previous: None,
+                    temperature: 0.0,
+                    pwm: 0,
+                    group_index: 0,
+                    now,
+                },
+                &HashMap::new(),
+            );
+            self.sensor_cache.responses.end_tick(now);
+            (pwm[0], pwm[1])
+        }
+    }
+
+    fn calm_and_plain(own_sensor: Option<SensorSource>) -> FanGroup {
+        FanGroup {
+            device_id: Some("rear".into()),
+            temp_source: own_sensor,
+            speeds: [
+                FanSpeed::Curve("calm".into()),
+                FanSpeed::Curve("plain".into()),
+                FanSpeed::Constant(0),
+                FanSpeed::Constant(0),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_curve_with_a_response_rides_out_a_spike_that_moves_a_plain_curve() {
+        let mut rig = Rig::new();
+        let group = calm_and_plain(None);
+        let mut settled = (0, 0);
+        for _ in 0..30 {
+            settled = rig.tick(&group, Some(50.0));
+        }
+        assert_eq!(settled, (96, 96));
+
+        rig.tick(&group, Some(70.0));
+        let spiked = rig.tick(&group, Some(70.0));
+
+        assert!(spiked.0 <= settled.0 + 5, "calm slot went to {}", spiked.0);
+        assert!(
+            spiked.1 >= settled.1 + 40,
+            "plain slot only reached {}",
+            spiked.1
+        );
+    }
+
+    /// A curve that asks for little, with a further leg on another sensor.
+    fn with_leg(rig: &mut Rig, required: bool, response: bool) -> (FanGroup, SensorSource) {
+        let other = test_sensor("other");
+        let source = rig.source.clone();
+        rig.curves.insert(
+            "both".into(),
+            FanCurve {
+                name: "both".into(),
+                temp_source: Some(source),
+                temp_command: String::new(),
+                curve: vec![(20.0, 20.0), (90.0, 20.0), (100.0, 100.0)],
+                response: response
+                    .then(|| lianli_shared::fan_response::ResponsePreset::Fast.response()),
+                also: vec![lianli_shared::fan::CurveLeg {
+                    source: other.clone(),
+                    curve: vec![(50.0, 20.0), (70.0, 80.0)],
+                    required,
+                }],
+                from_mode: false,
+            },
+        );
+        (group_on_quiet(None, FanSpeed::Curve("both".into())), other)
+    }
+
+    #[test]
+    fn a_further_temperature_speeds_the_fans_up_and_losing_it_means_full_speed() {
+        for response in [false, true] {
+            let mut rig = Rig::new();
+            let (group, other) = with_leg(&mut rig, true, response);
+            let mut last = 0;
+            for celsius in [40.0f32; 5].into_iter().chain([70.0; 90]) {
+                let now = rig.start + Duration::from_secs(rig.second + 1);
+                rig.temperatures
+                    .entry(other.clone())
+                    .or_default()
+                    .update(Some(celsius), now);
+                last = rig.tick(&group, Some(45.0)).0;
+                if celsius < 50.0 {
+                    assert_eq!(last, 51, "a cool leg asks for nothing");
+                }
+            }
+            assert!(
+                (200..=204).contains(&last),
+                "{last} with response {response}"
+            );
+            for _ in 0..7 {
+                let now = rig.start + Duration::from_secs(rig.second + 1);
+                rig.temperatures.get_mut(&other).unwrap().update(None, now);
+                last = rig.tick(&group, Some(45.0)).0;
+            }
+            assert_eq!(last, 255, "with response {response}");
+        }
+    }
+
+    #[test]
+    fn hysteresis_does_not_hold_back_a_lost_further_temperature() {
+        let mut rig = Rig::new();
+        let (group, _) = with_leg(&mut rig, true, false);
+        let now = rig.start + Duration::from_secs(1);
+        rig.temperatures
+            .entry(rig.source.clone())
+            .or_default()
+            .update(Some(45.0), now);
+        let previous = FanState::new([210; 4], Some(45.0));
+        let pwm = calculate_fan_speeds(
+            &group,
+            &rig.curves,
+            &mut rig.sensor_cache,
+            &mut rig.temperatures,
+            &[],
+            FanHysteresis {
+                previous: Some(&previous),
+                temperature: 5.0,
+                pwm: 50,
+                group_index: 0,
+                now,
+            },
+            &HashMap::new(),
+        );
+        assert_eq!(pwm[0], 255);
+    }
+
+    #[test]
+    fn a_board_or_drive_that_says_nothing_leaves_the_fans_to_the_curve() {
+        for response in [false, true] {
+            let mut rig = Rig::new();
+            let (group, other) = with_leg(&mut rig, false, response);
+            assert_eq!(rig.tick(&group, Some(45.0)).0, 51);
+            let mut last = 0;
+            for _ in 0..60 {
+                let now = rig.start + Duration::from_secs(rig.second + 1);
+                rig.sensor_cache.seldom.put(&other, now, 70.0);
+                last = rig.tick(&group, Some(45.0)).0;
+            }
+            assert!(
+                (200..=204).contains(&last),
+                "{last} with response {response}"
+            );
+            for _ in 0..120 {
+                last = rig.tick(&group, Some(45.0)).0;
+            }
+            assert_eq!(last, 51, "an old reading is dropped, response {response}");
+        }
+    }
+
+    #[test]
+    fn a_lost_reading_overrides_a_response_that_is_holding() {
+        let mut rig = Rig::new();
+        let group = calm_and_plain(None);
+        for _ in 0..10 {
+            rig.tick(&group, Some(80.0));
+        }
+        let holding = rig.tick(&group, Some(45.0)).0;
+        assert!(holding > 220 && holding < 255);
+
+        for _ in 0..4 {
+            assert_eq!(rig.tick(&group, None).0, holding);
+        }
+        assert_eq!(rig.tick(&group, None), (255, 255));
+
+        let back = rig.tick(&group, Some(45.0));
+        assert_eq!(
+            back.0,
+            (interpolate_curve(&[(40.0, 20.0), (85.0, 100.0)], 45.0) * 2.55) as u8
+        );
+    }
+
+    #[test]
+    fn a_group_on_its_own_sensor_publishes_the_temperature_its_response_follows() {
+        let mut rig = Rig::new();
+        let group = calm_and_plain(Some(rig.source.clone()));
+        rig.tick(&group, Some(50.0));
+        rig.tick(&group, Some(70.0));
+
+        let (_, published) = group_channel(
+            &group,
+            &rig.curves,
+            &rig.temperatures,
+            &rig.sensor_cache.responses,
+        )
+        .unwrap();
+        let shown = published.celsius.unwrap();
+        assert!(shown > 50.0 && shown < 51.0, "{shown}");
     }
 
     #[test]
@@ -1098,6 +1761,9 @@ mod sync_tests {
             temp_source: None,
             temp_command: String::new(),
             curve: vec![(20.0, 30.0)],
+            response: None,
+            also: Vec::new(),
+            from_mode: false,
         });
         assert!(!controller.matches_config(&config));
         config = original;

@@ -407,11 +407,35 @@ export type SensorSource =
 
 export type FanSpeed = number | string;
 
+/** How a curve reacts to its reading. Without one it follows the reading directly. */
+export interface CurveResponse {
+  rise_seconds: number;
+  fall_seconds: number;
+  band_degrees: number;
+  up_percent_per_second: number;
+  down_percent_per_second: number;
+  hold_seconds: number;
+  /** Set by a cooling mode. Without it the daemon places the guard from the curve. */
+  guard_celsius?: number | null;
+}
+
 export interface FanCurve {
   name: string;
   temp_source?: SensorSource | null;
   temp_command?: string;
   curve: [number, number][];
+  response?: CurveResponse | null;
+  /** Further temperatures. The curve runs at the highest speed any of them asks for. */
+  also?: CurveLeg[];
+  /** A cooling mode wrote this curve and may replace or remove it. */
+  from_mode?: boolean;
+}
+
+export interface CurveLeg {
+  source: SensorSource;
+  curve: [number, number][];
+  /** Losing this reading means full speed. */
+  required?: boolean;
 }
 
 export interface FanGroup {
@@ -586,6 +610,7 @@ export interface RgbPreset {
 export interface PumpCurve {
   temp_source?: SensorSource | null;
   curve: [number, number][];
+  response?: CurveResponse | null;
 }
 
 export interface AioConfig {
@@ -742,4 +767,290 @@ export const PUMP_CURVE_KEY = "__pump_curve__";
 export interface PwmHeader {
   id: string;
   label: string;
+}
+
+export type CoolingMode = "quiet" | "normal" | "gaming" | "performance" | "full";
+export type TuningDepth = "quick" | "thorough";
+export type TuningState = "idle" | "running" | "finished" | "aborted";
+export type TuningPhase = "preflight" | "baseline" | "minimum_speed" | "idle_minimum" | "sweep" | "cpu_heat" | "burst" | "settle" | "gpu_heat" | "soak" | "pump" | "sound" | "cooldown";
+export type TuningPrompt = "idle_busy" | "start_gpu_load" | "resume_gpu_load" | "stop_gpu_load";
+export type TuningAction = "continue" | "skip_phase";
+export type TempSensor = "cpu" | "liquid" | "gpu";
+export type CoolingScenario = "idle" | "light" | "cpu_heavy" | "gaming" | "gaming_busy_cpu";
+
+/** The full test runs in parts. Only the game part needs the user there. A sound check only tries the microphone. The quick one stands in for the full test. */
+export type TuningPart = "quick" | "fans_cpu" | "pump" | "sound" | "game" | "sound_check";
+export type TuningLeftOut = "airflow_balance" | "ladder_middle";
+
+export interface TuningOptions {
+  part: TuningPart;
+  depth: TuningDepth;
+  use_microphone: boolean;
+  include_gpu: boolean;
+  /** Hold the pump at set speeds, so it does not pass for an effect of the fans. */
+  include_pump: boolean;
+  /** Also listen to the graphics card's own fans. */
+  include_card?: boolean;
+}
+
+export type ScheduleWaitsFor = "time" | "user" | "programs" | "pause";
+export interface ScheduledTest {
+  part: TuningPart;
+  state: "waiting" | "running" | "finished" | "failed" | "busy" | "stopped" | "missed" | "cut_off";
+  /** How often it was begun. */
+  tries?: number;
+  error?: string;
+  ui?: { key: string; params?: Record<string, string> } | null;
+}
+/** Tests the app runs by itself while nobody uses the PC. */
+export interface TuningSchedule {
+  begins_unix: number | null;
+  entries: ScheduledTest[];
+  waits_for: ScheduleWaitsFor | null;
+  over: boolean;
+}
+export interface TuningSchedulePlan {
+  parts: TuningPart[];
+  begins_unix: number | null;
+  microphone: string | null;
+  use_microphone: boolean;
+  include_card: boolean;
+}
+
+/** Which part of the PC a test is on. */
+export type TuningFocus =
+  | { kind: "quiet" | "everything" | "pump" | "fans_and_pump" | "card" }
+  | { kind: "group" | "ramp"; device_id: string }
+  | { kind: "fan"; device_id: string; fan: number }
+  | { kind: "pair"; first: string; second: string }
+  | { kind: "mode"; mode: CoolingMode; cpu_c: number };
+
+export interface TuningStatus {
+  state: TuningState;
+  run_id: number | null;
+  phase: TuningPhase | null;
+  step: number;
+  step_count: number;
+  eta_seconds: number | null;
+  readings: {
+    cpu_c: number | null;
+    liquid_c: number | null;
+    gpu_c: number | null;
+    liquid_estimated?: boolean;
+    /** How busy they are. */
+    cpu_percent?: number | null;
+    gpu_percent?: number | null;
+    rpm: Record<string, number[]>;
+  };
+  wants_cpu_load: boolean;
+  listen: { step_id: number } | null;
+  prompt: TuningPrompt | null;
+  left_out?: TuningLeftOut[];
+  sound_check?: SoundCheck | null;
+  /** The graphics card did not take control of its fans back. */
+  card_stuck?: boolean;
+  /** What still keeps the fans at full after a test, and what it has to come down to. */
+  cooling?: { sensor: TempSensor; goal_c: number } | null;
+  focus?: TuningFocus | null;
+  /** The focus is heard once more, because of a noise the last time. */
+  again?: boolean;
+  /** Percent per group, of the pump's own range, and of the graphics card's fans. */
+  speeds?: { fans: Record<string, number>; pump?: number | null; card?: number | null } | null;
+  error: string | null;
+  error_ui?: { key: string; params?: Record<string, string> } | null;
+}
+
+/** What the microphone heard of the fans, in decibels below the loudest it can record. */
+export interface SoundCheck {
+  slowest_db: number;
+  low_db: number;
+  full_db: number;
+  hears_fans: boolean;
+  hears_slow_fans: boolean;
+  unsteady: boolean;
+}
+
+export interface MicrophoneSettings {
+  name: string;
+  /** Null where Windows does not say. */
+  allowed: boolean | null;
+  muted: boolean;
+  level_percent: number;
+  /** A program that pretends to be a microphone, and may filter what it passes on. */
+  software_only: boolean;
+}
+
+export type HearingVerdict = "nothing" | "almost_nothing" | "waiting_for_clap" | "distorted" | "unsteady" | "good";
+
+export interface MicrophoneMeter {
+  hearing: { level_db: number; background_db: number; clap_heard: boolean; verdict: HearingVerdict };
+  /** Windows passes the sound on without noise reduction and automatic levels. */
+  unfiltered: boolean;
+}
+
+/** One part of the PC by itself. `added_db` is over the PC at its slowest. */
+export interface PartSound {
+  steps: { percent: number; rpm: number; added_db: number; unsure?: boolean }[];
+  tones?: { hz: number; per_turn: number; prominence_db: number }[];
+}
+
+export interface SoundProfile {
+  created_unix: number;
+  groups: { device_id: string; whole: PartSound; fans?: PartSound[] }[];
+  pump?: PartSound | null;
+  card?: PartSound | null;
+  /** The modes' own speeds, played and measured. */
+  played?: { mode: CoolingMode; cpu_c: number; added_db: number; expected_db: number; unsure?: boolean }[];
+  slowest_dbfs?: number | null;
+}
+
+/** What each part of the PC sounded like on its way through its speeds. */
+export interface PictureRow {
+  percent: number;
+  rpm: number;
+  level_db: number;
+  spectrum_db: number[];
+}
+export interface SoundPicture {
+  of:
+    | { kind: "everything" | "pump" | "fans_and_pump" | "card" }
+    | { kind: "group"; device_id: string }
+    | { kind: "fan"; device_id: string; fan: number };
+  rows: PictureRow[];
+}
+export interface SoundPictures {
+  from_hz: number;
+  to_hz: number;
+  pictures: SoundPicture[];
+}
+
+export interface CoolingFinding {
+  code: string;
+  message: string;
+  ui: { key: string; params?: Record<string, string> };
+  device_id?: string | null;
+  /** The part of the test it came from. */
+  part?: TuningPart | null;
+}
+
+/** What a mode's response does under a CPU load switched on and off, against a curve with none. */
+export interface ResponseFigures {
+  minutes: number;
+  changes: number;
+  low_percent: number;
+  high_percent: number;
+  before_changes: number;
+  before_low_percent: number;
+  before_high_percent: number;
+  tuned: boolean;
+}
+
+/** A curve in percent of the pump's own speed range. Any other setting a mode gives the pump is full speed. */
+export type CoolingPumpSetting =
+  | { kind: "curve"; sensor: TempSensor; points: [number, number][] }
+  | { kind: "constant"; percent: number }
+  | { kind: "untouched" };
+
+export interface CoolingModePlan {
+  mode: CoolingMode;
+  /** Missing when the mode leaves the pump alone. */
+  pump?: CoolingPumpSetting | null;
+  predictions: {
+    scenario: CoolingScenario;
+    loudness_db: number;
+    temps: Partial<Record<TempSensor, number>>;
+    lost_power_percent?: number | null;
+  }[];
+  response?: CurveResponse | null;
+  response_figures?: ResponseFigures | null;
+  /** One per group where a group has a response of its own. It wins over the mode's. */
+  group_responses?: (CurveResponse | null)[];
+}
+
+export interface CoolingProfile {
+  created_unix: number;
+  depth: TuningDepth;
+  loop_from_pauses?: boolean;
+  cpu_limit?: number | null;
+  groups: { device_id: string; name: string; loudness: "estimated" | "measured" }[];
+  modes: CoolingModePlan[];
+  findings: CoolingFinding[];
+  pump?: { device_id: string; min_rpm: number; max_rpm: number } | null;
+  /** Missing until the Sound part has run. */
+  sound?: SoundProfile | null;
+  /** Modes from an answer. While it holds any, they stand in for the app's own. */
+  /** When each part that this is built from was run, in seconds since 1970. */
+  part_dates?: Partial<Record<TuningPart | "whole", number>>;
+  imported?: ImportedSet | null;
+}
+
+/** Something the check of an answer changed, left out or refused. */
+export interface ImportNote {
+  mode?: CoolingMode | null;
+  refused: boolean;
+  message: string;
+  ui: { key: string; params?: Record<string, string> };
+}
+
+export interface ImportedSet {
+  title: string;
+  imported_unix: number;
+  modes: CoolingModePlan[];
+  explanations: Partial<Record<CoolingMode, string>>;
+  advice: string[];
+  measure_next: string[];
+  notes: ImportNote[];
+}
+
+export type FanRole = "intake" | "exhaust";
+export type FanPosition = "front" | "top" | "rear" | "bottom" | "side" | "other";
+export type RadiatorOf = "cpu_cooler" | "graphics_card";
+export type Bother = "steady_noise" | "changing_noise";
+
+export interface GroupDescription {
+  device_id: string;
+  label: string;
+  fan_model: string;
+  size_mm: number | null;
+  role: FanRole | null;
+  position: FanPosition | null;
+  radiator: RadiatorOf | null;
+  notes: string;
+}
+
+/** What the user knows about their PC and no sensor can tell. */
+export interface PcDescription {
+  groups: GroupDescription[];
+  cpu: string;
+  case: string;
+  cooler: string;
+  graphics_card: string;
+  obstructions: string;
+  microphone_place: string;
+  comments: string;
+  wants: {
+    cpu_max_c: number | null;
+    gpu_max_c: number | null;
+    bothered_by: Bother | null;
+    per_mode: Partial<Record<CoolingMode, string>>;
+  };
+}
+
+export interface PcDescriptionView {
+  description: PcDescription;
+  known_cpu: string | null;
+  known_groups: { device_id: string; device_type: string; fan_count: number }[];
+}
+
+export interface CoolingProfileView {
+  profile: CoolingProfile | null;
+  active_mode: CoolingMode | null;
+  stale: boolean;
+  run_active: boolean;
+  /** The PC has one pump the test can set and read back. */
+  pump_testable?: boolean;
+  /** The graphics card's fans can be set for the Sound part. */
+  card_testable?: boolean;
+  /** A Sound part was stopped that can be gone on with. */
+  sound_unfinished?: boolean;
 }

@@ -14,6 +14,7 @@ lianli-control = { path = "../lianli-control" }
 lianli-transport = { path = "../lianli-transport" }
 lianli-devices = { path = "../lianli-devices" }
 lianli-media = { path = "../lianli-media" }
+lianli-tuning = { path = "../lianli-tuning" }
 base64 = { workspace = true }
 clap = { workspace = true }
 tracing = { workspace = true }

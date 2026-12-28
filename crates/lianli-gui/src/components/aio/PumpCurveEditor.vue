@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { PumpCurve, SensorSource } from "@/types";
+import type { CurveResponse, PumpCurve, SensorSource } from "@/types";
 import ChannelSensor from "@/components/fans/ChannelSensor.vue";
 import CurvePointsEditor from "@/components/fans/CurvePointsEditor.vue";
 import FanCurveEditor from "@/components/fans/FanCurveEditor.vue";
+import ResponseSelect from "@/components/fans/ResponseSelect.vue";
+import { CURVE_RESPONSE_CAPABILITY } from "@/components/fans/response";
 import { pumpChannel, sameSensorSource } from "@/components/fans/speedMode";
 import { useConfigStore } from "@/stores/config";
 import { useDaemonStore } from "@/stores/daemon";
@@ -37,6 +39,13 @@ function onSensor(source: SensorSource | null) {
   props.curve.temp_source = source ?? undefined;
   config.markDirty();
 }
+
+const honoursResponse = computed(() => (daemon.info?.capabilities ?? []).includes(CURVE_RESPONSE_CAPABILITY));
+
+function onResponse(response: CurveResponse | null) {
+  props.curve.response = response;
+  config.markDirty();
+}
 </script>
 
 <template>
@@ -50,6 +59,7 @@ function onSensor(source: SensorSource | null) {
       reads-default
       @update:model-value="onSensor"
     />
+    <ResponseSelect v-if="honoursResponse" :model-value="curve.response" :disabled="disabled" @update:model-value="onResponse" />
     <FanCurveEditor :model-value="curve.curve" :disabled="disabled" :live-celsius="liveCelsius" @update:model-value="onPoints" />
     <CurvePointsEditor :model-value="curve.curve" :disabled="disabled" @update:model-value="onPoints" />
     <p class="scale-note">{{ t("devices.aio.pumpCurveScale") }}</p>

@@ -10,10 +10,12 @@ import { useDeviceNamesStore } from "@/stores/deviceNames";
 import FanCurveEditor from "@/components/fans/FanCurveEditor.vue";
 import CurvePointsEditor from "@/components/fans/CurvePointsEditor.vue";
 import FanGroupCard from "@/components/fans/FanGroupCard.vue";
+import CoolerFanCard from "@/components/fans/CoolerFanCard.vue";
+import CoolingModesCard from "@/components/fans/CoolingModesCard.vue";
 import SensorSelect from "@/components/common/SensorSelect.vue";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
-import type { SensorSource, DeviceInfo, FanGroup } from "@/types";
+import type { CurveLeg, CurveResponse, SensorSource, DeviceInfo, FanGroup } from "@/types";
 import { MB_SYNC_KEY } from "@/types";
 import { enumerateSensorsAsOptions } from "@/stores/sensorOptions";
 import { useTranslate, type MessageKey } from "@/i18n";
@@ -30,6 +32,9 @@ import {
 } from "@/components/fans/speedMode";
 import { MAX_CURVE_NAME_CHARS, speedAt } from "@/components/fans/curvePoints";
 import { CURVE_TEMPLATES } from "@/components/fans/curveTemplates";
+import ResponseSelect from "@/components/fans/ResponseSelect.vue";
+import CurveLegs from "@/components/fans/CurveLegs.vue";
+import { CURVE_LEGS_CAPABILITY, CURVE_RESPONSE_CAPABILITY } from "@/components/fans/response";
 import { useCurveHistory } from "@/components/fans/useCurveHistory";
 
 const config = useConfigStore();
@@ -44,6 +49,22 @@ const selectedCurve = ref(0);
 
 const curves = computed(() => config.config.fan_curves);
 const current = computed(() => curves.value[selectedCurve.value] ?? null);
+
+const honoursResponse = computed(() => (daemon.info?.capabilities ?? []).includes(CURVE_RESPONSE_CAPABILITY));
+const honoursLegs = computed(() => (daemon.info?.capabilities ?? []).includes(CURVE_LEGS_CAPABILITY));
+const legOptions = computed(() => enumerateSensorsAsOptions(config.sensors, false, true));
+
+function onLegs(legs: CurveLeg[]) {
+  if (!current.value) return;
+  current.value.also = legs.length ? legs : undefined;
+  config.markDirty();
+}
+
+function onResponse(response: CurveResponse | null) {
+  if (!current.value) return;
+  current.value.response = response;
+  config.markDirty();
+}
 
 // Local edit buffers for the name/command text inputs. Binding these fields
 // directly to `current.name`/`current.temp_command` via a plain `:value`
@@ -86,6 +107,9 @@ const assignmentGroups = computed(() => {
   }
   return result;
 });
+
+/** Their own fans are set on the AIO page; here they tell which fans they have. */
+const coolers = computed(() => devices.fanDevices.filter((device) => !assignmentGroups.value.some((entry) => entry.device.device_id === device.device_id)));
 
 const allFanModeOptions = computed(() => [
   { label: t("fans.groupCard.modeDevice"), value: "off" },
@@ -497,6 +521,8 @@ function onHysteresisPwm(percent: number | null) {
       </n-button>
     </div>
 
+    <CoolingModesCard />
+
     <!-- Section 1: Fan curves -->
     <section class="card section">
       <div class="section-head">
@@ -592,6 +618,15 @@ function onHysteresisPwm(percent: number | null) {
             />
             <span v-if="usesDefaultSource" class="source-hint">{{ t(IS_WINDOWS ? "fans.live.defaultSourceHintWindows" : "fans.live.defaultSourceHint") }}</span>
           </div>
+          <CurveLegs
+            v-if="honoursLegs"
+            :model-value="current.also ?? []"
+            :options="legOptions"
+            :encode="encodeSensorOption"
+            :decode="decodeSensorOption"
+            @update:model-value="onLegs"
+          />
+          <ResponseSelect v-if="honoursResponse" :model-value="current.response" @update:model-value="onResponse" />
           <div class="field" v-if="!IS_WINDOWS && (tempSourceValue === 'command' || tempSourceValue === '')">
             <label class="muted">{{ t("fans.page.customCommand") }}</label>
             <n-input
@@ -645,6 +680,9 @@ function onHysteresisPwm(percent: number | null) {
         />
       </div>
       <EmptyState v-else kind="fans" compact />
+      <div v-if="coolers.length" class="groups">
+        <CoolerFanCard v-for="cooler in coolers" :key="cooler.device_id" :device="cooler" :groups="assignmentGroups.map((ag) => ag.device)" />
+      </div>
     </section>
 
     <section class="card settings-row">

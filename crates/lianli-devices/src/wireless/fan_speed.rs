@@ -25,6 +25,29 @@ impl WirelessController {
         self.send_fan_pwm(mac, Some(fan_pwm))
     }
 
+    /// One send that still goes out while the daemon is shutting down. The
+    /// fans keep whatever speed they were told last.
+    pub fn send_last_fan_speeds(&self, mac: &[u8; 6], fan_pwm: &[u8; 4]) -> Result<()> {
+        let device = self
+            .discovered_devices
+            .lock()
+            .iter()
+            .find(|device| &device.mac == mac)
+            .cloned()
+            .context("the fans are not connected")?;
+        let (master_mac, master_ch) = (*self.master_mac.lock(), *self.master_channel.lock());
+        let slot_index = self.next_slot_index(&device);
+        let pwm = prepare_pwm(Some(fan_pwm), &device)?;
+        let rf_data = build_pwm_packet(&device, &master_mac, master_ch, slot_index, pwm);
+        self.enqueue_rf_command_with_retry_limit(
+            &device,
+            rf_data,
+            AckSignal::Pwm(pwm),
+            "last fan PWM",
+            0,
+        )
+    }
+
     pub fn set_hardware_pwm_sync(&self, mac: &[u8; 6]) -> Result<()> {
         self.send_fan_pwm(mac, None)
     }

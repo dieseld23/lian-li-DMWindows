@@ -49,7 +49,7 @@ const statusText = computed(() => {
   return t("rgb.page.openrgbStarting");
 });
 
-const rgbCaps = computed(() => config.rgbCaps.filter((c) => !c.rf_owned));
+const rgbCaps = computed(() => config.rgbCaps.filter((c) => !c.rf_owned && devices.isLit(c.device_id)));
 const labels = computed(() => rgbDeviceLabels(rgbCaps.value, devices.labels));
 function defaultLabel(cap: RgbDeviceCapabilities): string {
   return labels.value.get(cap.device_id) ?? cap.device_name;

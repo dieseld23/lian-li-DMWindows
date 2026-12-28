@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive } from "vue";
+import { computed, onMounted, reactive } from "vue";
 import type { DeviceInfo, AioConfig, FanSpeed, SensorSource } from "@/types";
 import { PUMP_CURVE_KEY } from "@/types";
 import { useConfigStore } from "@/stores/config";
@@ -14,6 +14,9 @@ import ChannelSensor from "@/components/fans/ChannelSensor.vue";
 import InlineCurveEditor from "@/components/fans/InlineCurveEditor.vue";
 import PumpCurveEditor from "@/components/aio/PumpCurveEditor.vue";
 import { CURVE_TEMPLATES } from "@/components/fans/curveTemplates";
+import { MODE_KEYS } from "@/components/fans/coolingModes";
+import { useDaemonStore } from "@/stores/daemon";
+import { useTuningStore } from "@/stores/tuning";
 import { ChevronDown, Droplet, Fan, Thermometer } from "lucide-vue-next";
 import { useThemeStore } from "@/stores/theme";
 import { enumerateSensorsAsOptions, optionForConfig, decodeOption } from "@/stores/sensorOptions";
@@ -26,6 +29,13 @@ const config = useConfigStore();
 const devices = useDevicesStore();
 const names = useDeviceNamesStore();
 const theme = useThemeStore();
+const daemon = useDaemonStore();
+const tuning = useTuningStore();
+
+onMounted(() => {
+  // Only to name the mode; the card does without.
+  if ((daemon.info?.capabilities ?? []).includes("cooling_tuning")) void tuning.refreshProfile().catch(() => undefined);
+});
 
 const aio = computed<AioConfig>(() => config.aioConfigFor(props.device.device_id));
 const fanCount = computed(() => props.device.fan_count ?? 0);
@@ -116,6 +126,14 @@ const pumpKind = computed<ModeKind>(() => {
 });
 
 // A pump can still name a curve that is gone. The daemon runs it at full speed until it has one.
+/** The cooling mode that wrote the curve the pump follows. */
+const pumpMode = computed(() => {
+  const view = tuning.view;
+  const saved = view?.profile;
+  if (!view?.active_mode || saved?.pump?.device_id !== props.device.device_id) return null;
+  const offered = saved.imported?.modes.length ? saved.imported.modes : saved.modes;
+  return offered.find((plan) => plan.mode === view.active_mode)?.pump ? view.active_mode : null;
+});
 const pumpHasCurve = computed(() => aio.value.pump_speed === PUMP_CURVE_KEY && Boolean(aio.value.pump_curve));
 
 function usePumpCurve() {
@@ -297,7 +315,9 @@ const mac = computed(() => (isWireless.value ? props.device.device_id.slice("wir
               @update:model-value="(v) => setPumpPwm(pwmOf(v))"
             />
           </div>
-          <span v-else-if="pumpKind === 'curve' && pumpHasCurve" class="note">{{ t("devices.aio.pumpOwnCurve") }}</span>
+          <span v-else-if="pumpKind === 'curve' && pumpHasCurve" class="note">
+            {{ pumpMode ? t("devices.aio.pumpCurveOfMode", { mode: t(MODE_KEYS[pumpMode]) }) : t("devices.aio.pumpOwnCurve") }}
+          </span>
           <span v-else-if="pumpKind === 'curve'" class="note">
             {{ t("devices.aio.pumpCurveMissing") }}
             <button type="button" class="note-action" :disabled="!pumpControl" @click="usePumpCurve">

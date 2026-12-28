@@ -21,6 +21,7 @@ sha2 = { workspace = true }
 [dependencies]
 lianli-control = { path = "../../lianli-control" }
 lianli-shared = { path = "../../lianli-shared" }
+lianli-tuning = { path = "../../lianli-tuning" }
 tauri = { workspace = true, features = ["image-png"] }
 tauri-plugin-dialog = { workspace = true }
 tauri-plugin-clipboard-manager = { workspace = true }
@@ -39,9 +40,25 @@ libc = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 tauri = { workspace = true, features = ["tray-icon"] }
+windows = { version = "0.61", features = [
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Media_Multimedia",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Variant",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Registry",
+    "Win32_System_Threading",
 ] }
 
 [dev-dependencies]

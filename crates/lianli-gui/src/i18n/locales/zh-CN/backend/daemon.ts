@@ -200,6 +200,150 @@ const messages: typeof en = {
     noDevice: "未找到无线设备",
     bindingLocked: "无线绑定已锁定。请先解锁，再绑定或解绑设备。",
   },
+  tuning: {
+    alreadyRunning: "散热校准正在进行",
+    fallbackActive: "由于缺少温度读数，风扇正以全速运行。请先解决此问题，再进行校准",
+    noGroups: "未连接可校准的风扇组",
+    noTemperature: "无法读取任何温度。请以服务或管理员身份运行守护进程，以便读取 CPU 温度",
+    cpuTemperatureMissing:
+      "无法读取 CPU 温度，而测试会在风扇降速时让 CPU 满载。请以服务或管理员身份运行守护进程",
+    roomTemperature: "室温必须介于 -20 和 60 °C 之间",
+    notSaved: "守护进程无法保存此内容。请查看其日志了解原因",
+    cardNotFree:
+      "目前无法控制显卡风扇。请关闭其他设置显卡风扇的程序，或不要勾选该选项",
+    groupAway:
+      "完整测试中的一个风扇组未连接。请重新连接它，或者针对现有风扇运行“风扇和 CPU”部分",
+    noMeasurements: "请先运行测试的“风扇和 CPU”部分",
+    import: {
+      tooLarge: "此回答超过 256 KB，因此未读取",
+      notJson: "未找到符合预期格式的回答：{detail}",
+      wrongFormat: "此回答适用于另一版本的格式：{found}",
+      noModes: "此回答不包含任何模式",
+      nothingUsable: "此回答中没有模式通过检查",
+      unknownMode: "应用不认识模式“{name}”，因此已忽略",
+      unreadableMode: "无法读取此模式：{detail}",
+      fullForced: "全速模式始终让所有风扇以 100% 运行",
+      unknownGroup: "没有名为“{group}”的风扇组，因此已忽略",
+      missingGroup: "其中没有提到 {group}",
+      legCount: "{group} 需要一到四条曲线",
+      legDropped: "{group} 只能跟随一个传感器，因此忽略了它针对{sensor}的曲线",
+      unknownSensor: "{group} 跟随“{name}”，但测试没有测量该温度",
+      sensorNotRead: "{group} 跟随{sensor}，但测试未读取该温度",
+      pointCount: "{group} 需要 2 到 16 个点",
+      pointRange: "{group} 有一个点超出 0 到 110 °C 或 0 到 100% 的范围",
+      fallingCurve: "{group} 在 {celsius} °C 处温度升高时反而降低转速",
+      raisedToMinimum: "{group} 已提高到 {percent}%，这是其风扇能可靠运转的最低转速",
+      extendedToFull: "已让 {group} 在 {celsius} °C 前达到 100%",
+      raisedToProtection: "{group} 在高温时转速过低的部分已提高",
+      raisedToMeasured: "{group} 低于测试所用转速的部分已提高",
+      raisedToBoard: "{group} 已提高到 {percent}%，以控制主板或硬盘的温度",
+      unknownResponse: "{group} 要求的响应应用不认识，因此使用该模式的常规响应",
+      responseBounded: "{group} 要求的响应超出安全范围，已调整到范围内",
+      onlyParts: "{group} 只跟随主板或硬盘。它还必须跟随 CPU、显卡或冷却液",
+      partNotRead: "目前无法读取 {part}，因此没有风扇跟随它",
+      cpuNotFollowed: "CPU 的散热依赖 {group}，但它没有跟随 CPU 的温度",
+      pumpLeft: "其中没有提到水泵，因此使用应用自己的设置",
+      pumpNotTested: "水泵尚未测试，因此忽略了它的曲线",
+    },
+    noMicrophone: "“声音”部分及其检查需要麦克风",
+    noPump: "“水泵”部分需要一个由本应用控制并能报告转速的水泵",
+    gameNeedsFansPart: "请先运行“风扇和 CPU”部分，并保持连接相同的风扇",
+    graphicsUnreadable: "无法读取显卡的温度和负载，因此无法运行“游戏”部分",
+    runActive: "请等待校准完成后再应用模式",
+    noProfile: "请先运行一次校准",
+    unknownRun: "该校准未在运行",
+    abort: {
+      boardLimit: "校准已停止：主板或硬盘温度达到安全上限",
+      microphoneLost: "校准已停止：麦克风没有响应",
+      cardStuck: "校准已停止：显卡没有恢复对其风扇的控制",
+      notHeard: "校准已停止：麦克风听不出慢速和快速风扇的差别",
+      cancelled: "校准已取消",
+      hardLimit: "校准已停止：{sensor}达到安全上限",
+      sensorLost: "校准已停止：{sensor}不再上报",
+      appSilent: "校准已停止：应用停止响应",
+      deviceLost: "校准已停止：有风扇组消失",
+      resumed: "校准已停止：电脑进入了睡眠",
+      timeout: "校准已停止：运行时间过长",
+      stalled: "校准已停止：守护进程的校准任务停止响应",
+    },
+    finding: {
+      partsMostly: "{group} 对其他部件的散热作用大于 CPU：{parts}。这些风扇低速时，温度最多升高 {celsius} °C。所有模式都会让它们同时跟随这些部件",
+      partsToo: "{group} 还为以下部件散热：{parts}。这些风扇低速时，温度最多升高 {celsius} °C。所有模式都会让它们同时跟随这些部件",
+      rampFixed: "{group} 突然加速时，会短暂地比最终转速响 {db} dB。放慢加速可以避免，因此“安静”和“均衡”模式会这样做",
+      rampAlways: "{group} 加速时会短暂地比最终转速响 {db} dB，即使缓慢加速也是如此",
+      soundLoudestGroup: "{group} 在全速时是最响的部件：它让电脑的声音比最低转速时高 {db} dB",
+      soundLoudestPump: "水泵在全速时是最响的部件：它让电脑的声音比最低转速时高 {db} dB",
+      soundFanLouder: "{group} 的风扇 {fan} 比同组其他风扇响 {db} dB。它可能离麦克风最近，也可能已磨损",
+      soundFanTone: "{group} 的风扇 {fan} 会发出其他风扇没有的音调，全速时约为 {hz} Hz。可能是轴承磨损，或有东西碰到它",
+      soundAmplified:
+        "{first} 和 {second} 在 {low}% 到 {high}% 之间会互相放大噪音：一起运行时比两者噪音之和响 {db} dB",
+      soundAmplifiedKept:
+        "{first} 和 {second} 在 {low}% 到 {high}% 之间会互相放大噪音：一起运行时比两者噪音之和响 {db} dB。安静和均衡模式会让它们在此区间保持不同的转速",
+      soundCardSkipped:
+        "显卡温度较高或正忙，因此没有监听其风扇。请在显卡温度较低且空闲时再次运行声音测试",
+      soundAmplifiedPump:
+        "风扇在 {low}% 到 {high}% 之间运行时，风扇和水泵会互相放大噪音：一起运行时比两者噪音之和响 {db} dB",
+      soundCard:
+        "显卡风扇在 {percent}% 时让电脑响 {db} dB，全速时响 {full} dB",
+      soundPumpUnheard: "水泵转速在其范围的 {percent}% 以内听不到声音，因此没有模式会让它低于此转速",
+      soundUnsure: "在 {total} 次声音测量中，有 {count} 次房间过于嘈杂或声音有变化。请在更安静时重新运行“声音”部分",
+      slowFan: "{group} 的第 {fan} 个风扇转速远低于其他风扇，或未转动",
+      fansStopLow: "{group} 的风扇在 {percent}% 及以下会停转，因此所有模式都让它保持在 {min}% 或更高",
+      ineffectiveGroup: "{group} 对任何温度的影响都不超过 1 °C，因此所有模式都让它保持低速",
+      humBand: "{group} 在 {low} 至 {high} RPM 之间有嗡鸣声；各模式会跳过这一区间",
+      inaudibleBelow: "{group} 在 {percent}% 以下比房间环境更安静；再降低转速没有意义",
+      littleGainAbove: "{group} 超过 {percent}% 后，温度下降不到半度",
+      limitReached: "测试期间，{sensor}达到 {celsius} °C，因此任何模式在满载时都不会让风扇转得这么慢",
+      limitAtFullSpeed: "所有风扇全速时，{sensor}达到 {celsius} °C，因此这部分测试提前结束",
+      cpuLimited:
+        "满载时 CPU 会通过降低功耗把自身温度保持在 {celsius} °C，与风扇转速无关。风扇转得更慢，损失的是性能而不是温度：风扇最低速时约损失 {percent}% 的功耗",
+      loopUnreadable:
+        "在所有风扇转速下 CPU 都停在同一温度，而这台电脑没有其他读数可用来判断其散热，因此 CPU 相关结果参考价值不大",
+      partLoadLimited:
+        "即使在部分负载下，CPU 也达到了 {celsius} °C，并在该温度自行限制，因此无法准确测量每个风扇组的作用。请在房间较凉时重新测试",
+      roomWarmed:
+        "在相同的风扇转速下，CPU 测试结束时电脑比开始时高 {celsius} °C，长时间测试中房间变暖时会出现这种情况。结果已将其计算在内",
+      roomCooled:
+        "在相同的风扇转速下，CPU 测试结束时电脑比开始时低 {celsius} °C，因为房间变凉了。结果已将其计算在内",
+      roomUnsteady:
+        "在相同的风扇转速下，CPU 测试开始和结束时的读数相差 {celsius} °C，差距过大，无法计算在内。CPU 相关结果可靠性较低；请在房间温度稳定时重新测试",
+      partLoadHotter:
+        "{threads} 个线程繁忙时，CPU 每瓦的温升比满载时高 {percent}%。较轻负载的预测使用该数值",
+      partLoadCooler:
+        "{threads} 个线程繁忙时，CPU 每瓦的温升比满载时低 {percent}%。较轻负载的预测使用该数值",
+      boardLimit:
+        "负载下，风扇转速为 {speeds}% 时，{sensor} 达到 {celsius} °C，因此任何模式在满载时都不会让风扇转得这么慢",
+      boardLimitFullSpeed:
+        "负载下所有风扇全速时，{sensor} 仍达到 {celsius} °C。风扇无法让它降温，请检查其周围的风道",
+      pumpTunedDegrees: "水泵降到最低转速时，满载温度约升高 {celsius} °C。各模式会在自身允许的范围内尽量让水泵低速运行",
+      pumpTunedPower:
+        "水泵降到最低转速时，CPU 满载约损失 {percent}% 的功耗。各模式会在自身允许的范围内尽量让水泵低速运行",
+      pumpFree: "水泵降到最低转速没有可测量的代价，因此除全速模式外，所有模式都让它低速运行",
+      pumpLimit: "水泵转速为其范围的 {percent}% 时，满载下达到了温度上限，因此任何模式在负载下都不会让水泵转得这么慢",
+      pumpSkippedNotFollowing: "水泵未能按要求达到全速，因此保持原样，未进行调校",
+      pumpSkippedNoCpuStep: "CPU 步骤没有得到可用结果，因此未调校水泵",
+      cpuLoadHalved: "所有风扇全速时 CPU 达到 {celsius} °C，因此 CPU 测试只使用了一半核心",
+      cpuPhaseSkipped: "即使只使用一半核心，全速时 CPU 仍达到 {celsius} °C，因此跳过了 CPU 测试",
+      groupUntuned: "{group} 对 CPU 没有影响，已保持原样。运行显卡步骤可对其进行调校",
+      coolsWorse:
+        "在相同功耗下，CPU 现在的升温比完整测试时高 {percent}%。请检查灰尘和转速偏低的风扇，如果没有改善，请重新运行“风扇和 CPU”部分",
+      coolsTheSame:
+        "快速校准没有发现散热自完整测试以来有明显变化",
+      quickOnly:
+        "这些模式来自快速校准。它对所有风扇组一视同仁，并且只估算温度最终稳定在哪里。完整测试（从“风扇和 CPU”开始）会找出每个风扇组的作用",
+      hotSinceFullTest:
+        "在相同风扇转速下，快速校准达到了完整测试没有达到的温度限制。请检查灰尘、停转的风扇以及水泵是否在运行，然后重新运行“风扇和 CPU”部分",
+      fanDead: "在快速校准中，{group} 的风扇 {fan} 在全速时也没有转动。请检查该风扇及其连接线",
+      gpuLoadUnsteady: "显卡负载不稳定，因此显卡相关结果的可靠性较低",
+      aioHeaderFans: "连接在一体式水冷自身接口上的风扇未被调校，可能影响了结果",
+      lowConfidence:
+        "各风扇组的作用并非相互独立（校验点偏差 {celsius} °C），因此结果的可靠性较低。完整校准会测量更多点",
+      microphoneNoDifference:
+        "未使用麦克风：全速时的声音并未明显大于低速时。麦克风可能启用了自动增益、距离过远，或房间过于嘈杂",
+      microphoneTooNoisy: "未使用麦克风：房间过于嘈杂或声音不稳定，无法测量",
+      microphoneUnavailable: "未使用麦克风：未收到任何读数",
+    },
+  },
 };
 
 export default messages;

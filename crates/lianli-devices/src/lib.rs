@@ -5,6 +5,8 @@ pub mod edge_hub;
 pub mod ene6k77;
 pub mod galahad2_trinity;
 pub mod hydroshift_lcd;
+#[cfg(windows)]
+pub mod nvidia_fans;
 pub mod registry;
 pub mod slv3_lcd;
 pub mod startup_image;

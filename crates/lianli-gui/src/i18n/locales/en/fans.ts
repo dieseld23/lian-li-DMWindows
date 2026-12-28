@@ -66,6 +66,17 @@ export default {
     sensorNote: "Only names and points are imported. Sensors and custom commands are never imported, so each curve starts on the default sensor. Choose a sensor after importing.",
     imported: "Fan curves imported. Save to keep them.",
   },
+  cooler: {
+    kind: "Liquid cooler",
+    rpm: "{rpm} rpm",
+    ownFan: "Its own fan: {speeds}",
+    openCooler: "Set it on the AIO page",
+    noFan: "No fan is plugged into the cooler itself.",
+    onRadiator: "Fans on its radiator",
+    choose: "Choose a fan group",
+    radiatorFan: "{name}: {speeds}",
+    radiatorHint: "This tells the app which fans cool the liquid. The cooling test and the export for an AI use it. The group keeps its own settings above.",
+  },
   groupCard: {
     fanCount: "{count} fans",
     portCount: "{count} ports",
@@ -120,6 +131,28 @@ export default {
       "No sensor chosen, so the daemon reads the CPU temperature. Choose another sensor to follow the GPU or a different reading.",
     allFansCurveTitle: "Use the selected curve ({name}) for every fan",
     allFansMbTitle: "Motherboard sync is chosen per device",
+  },
+  legs: {
+    title: "Also follows",
+    hint: "The fans run at the highest speed any of these temperatures asks for.",
+    from: "Starts at",
+    full: "Full speed at",
+    add: "Follow another temperature",
+    choose: "Choose a temperature",
+    remove: "Stop following this temperature",
+  },
+  response: {
+    label: "Response",
+    plain: "As before",
+    fast: "Fast",
+    balanced: "Balanced",
+    smooth: "Smooth",
+    tuned: "Tuned by a cooling mode",
+    hintPlain: "Follows the temperature reading directly, so short spikes change the speed.",
+    hintPreset:
+      "Follows a slow average of the temperature and changes speed gradually, so short spikes do not change it. A reading that stays hot is acted on at once.",
+    hintTuned:
+      "Set by a calibration: averages the temperature over {rise} s, and slows down only after a {band} °C drop and a {hold} s hold. A reading that stays hot is acted on at once.",
   },
   points: {
     title: "Curve points",

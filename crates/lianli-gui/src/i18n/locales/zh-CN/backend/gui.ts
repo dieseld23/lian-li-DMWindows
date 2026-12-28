@@ -98,6 +98,17 @@ const messages: typeof en = {
     checkFailed: "无法检查 xdg-open 状态：{error}",
     portalFailed: "桌面门户失败（{portal}）；{error}",
   },
+  tuning: {
+    daemonLost: "守护进程停止响应",
+    nothingChosen: "未选择任何测试",
+    startFailed: "无法开始校准：{error}",
+    microphoneDenied: "Windows 不允许应用使用麦克风。请在 Windows 设置的“隐私和安全性”>“麦克风”中允许",
+    microphoneFailed: "无法使用麦克风：{error}",
+  },
+  tuningExport: {
+    writeFailed: "无法写入导出内容：{error}",
+    unreadable: "无法读取回答文件：{error}",
+  },
 };
 
 export default messages;

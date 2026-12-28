@@ -101,4 +101,16 @@ export default {
     checkFailed: "Cannot check xdg-open: {error}",
     portalFailed: "Desktop portal failed ({portal}); {error}",
   },
+  tuning: {
+    daemonLost: "The daemon stopped answering",
+    nothingChosen: "No test was chosen",
+    startFailed: "Calibration could not be started: {error}",
+    microphoneDenied:
+      "Windows does not let apps use the microphone. Allow it in Windows Settings under Privacy & security, Microphone",
+    microphoneFailed: "The microphone could not be used: {error}",
+  },
+  tuningExport: {
+    writeFailed: "The export could not be written: {error}",
+    unreadable: "The answer file could not be read: {error}",
+  },
 };

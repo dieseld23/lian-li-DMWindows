@@ -1,4 +1,5 @@
-use lianli_shared::fan::{FanCurve, FanSpeed};
+use lianli_shared::fan::{CurveLeg, FanCurve, FanSpeed};
+use lianli_shared::fan_response::{fitted, CurveResponse, Reaction, ResponseState};
 use lianli_shared::installation::{
     CheckState, FindingSeverity, InstallationFinding, InstallationGuide,
 };
@@ -27,20 +28,88 @@ pub(super) fn curve_sources<'a>(
     speeds
         .into_iter()
         .filter_map(|(speed, own_sensor)| match speed {
-            FanSpeed::Curve(name) => curves(name).map(|curve| curve.source_for(own_sensor)),
+            FanSpeed::Curve(name) => Some((curves(name)?, own_sensor)),
             _ => None,
+        })
+        .flat_map(|(curve, own_sensor)| {
+            let further = curve.also.iter().filter(|leg| leg.required);
+            std::iter::once(curve.source_for(own_sensor))
+                .chain(further.map(|leg| leg.source.clone()))
         })
         .collect()
 }
 
+/// Board and drive sensors are read this often, and trusted for this long.
+const SELDOM_EVERY: Duration = Duration::from_secs(5);
+const SELDOM_GRACE: Duration = Duration::from_secs(60);
+
+/// Readings a curve can do without. One that is missing or old says nothing,
+/// where a reading a curve depends on would mean full speed.
+#[derive(Default)]
+pub(super) struct SeldomReadings {
+    taken: HashMap<SensorSource, (Instant, Option<SensorReading>)>,
+}
+
+impl SeldomReadings {
+    #[cfg(test)]
+    pub fn put(&mut self, source: &SensorSource, now: Instant, value: f32) {
+        let reading = SensorReading {
+            value,
+            observed_at: now,
+        };
+        self.taken.insert(source.clone(), (now, Some(reading)));
+    }
+
+    pub fn celsius(
+        &mut self,
+        source: &SensorSource,
+        now: Instant,
+        read: impl FnOnce() -> Option<SensorReading>,
+    ) -> Option<f32> {
+        let due = self
+            .taken
+            .get(source)
+            .is_none_or(|(at, _)| now.saturating_duration_since(*at) >= SELDOM_EVERY);
+        // One read that fails says nothing. The last good one stands until it
+        // is too old.
+        if due {
+            let before = self.taken.remove(source).and_then(|(_, reading)| reading);
+            self.taken.insert(source.clone(), (now, read().or(before)));
+        }
+        let (_, reading) = self.taken.get(source)?;
+        reading
+            .as_ref()
+            .filter(|reading| {
+                reading.value.is_finite()
+                    && reading.value > 0.0
+                    && now.saturating_duration_since(reading.observed_at) < SELDOM_GRACE
+            })
+            .map(|reading| reading.value)
+    }
+}
+
+/// A curve answers to this many further temperatures at most.
+pub(super) const MOST_LEGS: usize = 8;
+
+/// How a further temperature of a curve reacts: as the curve does, with the
+/// guard placed for its own points.
+pub(super) fn leg_response(curve: &FanCurve) -> Option<CurveResponse> {
+    curve.response.map(|response| CurveResponse {
+        guard_celsius: None,
+        ..response
+    })
+}
+
 /// The reading a channel last used, for a channel that was evaluated this tick.
+/// `followed` is the temperature its response is following, when it has one.
 pub(super) fn channel_reading(
     source: SensorSource,
     temperatures: &HashMap<SensorSource, TemperatureState>,
+    followed: Option<f32>,
 ) -> Option<CurveTemperature> {
     let state = temperatures.get(&source)?;
     Some(CurveTemperature {
-        celsius: state.current,
+        celsius: state.current.map(|current| followed.unwrap_or(current)),
         full_speed_fallback: state.fallback,
         source: Some(source),
     })
@@ -51,22 +120,170 @@ pub(super) fn current_curve_temperatures(
     evaluated: &HashSet<String>,
     curves: &HashMap<String, FanCurve>,
     temperatures: &HashMap<SensorSource, TemperatureState>,
+    responses: &ResponseChannels,
 ) -> HashMap<String, CurveTemperature> {
     evaluated
         .iter()
         .filter_map(|name| {
-            let source = curves.get(name)?.effective_source();
-            let state = temperatures.get(&source)?;
-            Some((
-                name.clone(),
-                CurveTemperature {
-                    celsius: state.current,
-                    full_speed_fallback: state.fallback,
-                    source: Some(source),
-                },
-            ))
+            let curve = curves.get(name)?;
+            let source = curve.effective_source();
+            let followed = responses.followed_by_curve(name, &source);
+            let mut reading = channel_reading(source, temperatures, followed)?;
+            let lost = |leg: &CurveLeg| {
+                leg.required
+                    && temperatures
+                        .get(&leg.source)
+                        .is_some_and(|state| state.fallback)
+            };
+            reading.full_speed_fallback |= curve.also.iter().any(lost);
+            Some((name.clone(), reading))
         })
         .collect()
+}
+
+pub(super) const PUMP_SLOT: u16 = u16::MAX;
+
+/// One fan slot or pump.
+#[derive(Clone, Copy)]
+pub(super) struct ChannelId<'a> {
+    pub device: &'a str,
+    pub slot: u16,
+}
+
+impl<'a> ChannelId<'a> {
+    /// The same slot answering to the curve's further temperature `index`.
+    pub fn leg(self, index: usize) -> Self {
+        Self {
+            slot: self.slot + LEG_SLOTS * (index as u16 + 1),
+            ..self
+        }
+    }
+}
+
+/// More than the fan slots there can be.
+const LEG_SLOTS: u16 = 4096;
+
+/// What a channel with a response follows this tick.
+pub(super) struct Following<'a> {
+    pub curve: &'a str,
+    pub source: &'a SensorSource,
+    pub response: &'a CurveResponse,
+    pub points: &'a [(f32, f32)],
+}
+
+struct ResponseChannel {
+    device: String,
+    slot: u16,
+    curve: String,
+    source: SensorSource,
+    response: CurveResponse,
+    points: Vec<(f32, f32)>,
+    state: ResponseState,
+    stepped: Option<(Instant, Reaction)>,
+}
+
+impl ResponseChannel {
+    fn new(id: ChannelId<'_>, following: &Following<'_>) -> Self {
+        Self {
+            device: id.device.to_owned(),
+            slot: id.slot,
+            curve: following.curve.to_owned(),
+            source: following.source.clone(),
+            response: *following.response,
+            points: following.points.to_vec(),
+            state: ResponseState::default(),
+            stepped: None,
+        }
+    }
+
+    fn is(&self, id: ChannelId<'_>) -> bool {
+        self.slot == id.slot && self.device == id.device
+    }
+
+    // The speed aimed for moves only with the temperature, so a channel kept
+    // across an edit of its curve would hold the old curve's speed while the
+    // temperature stays where it is.
+    fn follows(&self, following: &Following<'_>) -> bool {
+        self.curve == following.curve
+            && self.source == *following.source
+            && self.response == *following.response
+            && self.points == following.points
+    }
+}
+
+/// Response state per channel, since one curve can drive channels on different sensors.
+#[derive(Default)]
+pub(super) struct ResponseChannels {
+    channels: Vec<ResponseChannel>,
+}
+
+impl ResponseChannels {
+    /// The speed for a channel given its raw reading. A channel is stepped once a tick.
+    pub fn percent(
+        &mut self,
+        id: ChannelId<'_>,
+        following: Following<'_>,
+        raw_celsius: f32,
+        now: Instant,
+    ) -> f32 {
+        let index = match self.channels.iter().position(|channel| channel.is(id)) {
+            Some(index) => index,
+            None => {
+                self.channels.push(ResponseChannel::new(id, &following));
+                self.channels.len() - 1
+            }
+        };
+        let channel = &mut self.channels[index];
+        if !channel.follows(&following) {
+            *channel = ResponseChannel::new(id, &following);
+        }
+        let since_last = match channel.stepped {
+            Some((at, reaction)) if at == now => return reaction.percent,
+            Some((at, _)) => now.saturating_duration_since(at).as_secs_f32(),
+            None => 0.0,
+        };
+        let response = fitted(following.response, following.points);
+        let mut reaction = channel
+            .state
+            .step(&response, following.points, raw_celsius, since_last);
+        reaction.percent = reaction.percent.clamp(0.0, 100.0);
+        channel.stepped = Some((now, reaction));
+        reaction.percent
+    }
+
+    /// A channel without a reading starts afresh when one returns.
+    pub fn forget(&mut self, id: ChannelId<'_>) {
+        self.channels.retain(|channel| !channel.is(id));
+    }
+
+    pub fn clear(&mut self) {
+        self.channels.clear();
+    }
+
+    /// Drops channels that were not driven this tick, so none resumes from old state.
+    pub fn end_tick(&mut self, now: Instant) {
+        self.channels
+            .retain(|channel| channel.stepped.is_some_and(|(at, _)| at == now));
+    }
+
+    pub fn followed_at(&self, id: ChannelId<'_>) -> Option<f32> {
+        self.followed(|channel| channel.is(id))
+    }
+
+    pub fn followed_by_fans(&self, device: &str, source: &SensorSource) -> Option<f32> {
+        self.followed(|channel| {
+            channel.slot != PUMP_SLOT && channel.device == device && channel.source == *source
+        })
+    }
+
+    pub fn followed_by_curve(&self, curve: &str, source: &SensorSource) -> Option<f32> {
+        self.followed(|channel| channel.curve == curve && channel.source == *source)
+    }
+
+    fn followed(&self, wanted: impl Fn(&ResponseChannel) -> bool) -> Option<f32> {
+        let channel = self.channels.iter().find(|channel| wanted(channel))?;
+        Some(channel.stepped?.1.followed_celsius)
+    }
 }
 
 pub(super) fn mark_evaluated(evaluated: &mut HashSet<String>, name: &str) {
@@ -125,6 +342,7 @@ impl FirstSamples {
 
 pub(super) struct TemperatureState {
     last_valid: Option<(Instant, f32)>,
+    latest: Option<f32>,
     pub checked_at: Option<Instant>,
     pub current: Option<f32>,
     pub fallback: bool,
@@ -139,6 +357,7 @@ impl Default for TemperatureState {
         TRACKED.fetch_add(1, Ordering::Relaxed);
         Self {
             last_valid: None,
+            latest: None,
             checked_at: None,
             current: None,
             fallback: false,
@@ -224,6 +443,11 @@ fn finding_for(tracked: usize, fallback: usize) -> InstallationFinding {
 }
 
 impl TemperatureState {
+    /// The latest reading before smoothing, valid for as long as `current` is.
+    pub fn unsmoothed(&self) -> Option<f32> {
+        self.current.and(self.latest)
+    }
+
     pub fn needs_poll(&self, now: Instant) -> bool {
         if self.fallback {
             self.checked_at
@@ -266,6 +490,7 @@ impl TemperatureState {
                     alpha * temp + (1.0 - alpha) * previous
                 });
             self.last_valid = Some((reading.observed_at, smoothed));
+            self.latest = Some(temp);
         }
         self.current = self
             .last_valid
@@ -287,9 +512,45 @@ impl TemperatureState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lianli_shared::fan::interpolate_curve;
 
     fn command(cmd: &str) -> SensorSource {
         SensorSource::Command { cmd: cmd.into() }
+    }
+
+    #[test]
+    fn a_reading_a_curve_can_do_without_is_taken_seldom_and_kept_for_a_minute() {
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let source = command("drive");
+        let mut seldom = SeldomReadings::default();
+        let reading = |value: f32, seconds: u64| {
+            Some(SensorReading {
+                value,
+                observed_at: at(seconds),
+            })
+        };
+        assert_eq!(
+            seldom.celsius(&source, at(0), || reading(51.0, 0)),
+            Some(51.0)
+        );
+        let not_asked = || -> Option<SensorReading> { panic!("asked again too soon") };
+        assert_eq!(seldom.celsius(&source, at(3), not_asked), Some(51.0));
+        assert_eq!(
+            seldom.celsius(&source, at(6), || reading(51.0, 0)),
+            Some(51.0)
+        );
+        assert_eq!(
+            seldom.celsius(&source, at(12), || None),
+            Some(51.0),
+            "one failed read must not drop the fans"
+        );
+        assert_eq!(seldom.celsius(&source, at(70), || reading(51.0, 0)), None);
+        assert_eq!(seldom.celsius(&source, at(80), || None), None);
+        assert_eq!(
+            seldom.celsius(&source, at(90), || reading(55.0, 90)),
+            Some(55.0)
+        );
     }
 
     #[test]
@@ -299,6 +560,9 @@ mod tests {
             temp_source: None,
             temp_command: "gpu-temp".into(),
             curve: Vec::new(),
+            response: None,
+            also: Vec::new(),
+            from_mode: false,
         };
         let speeds = [
             FanSpeed::Curve("gpu".into()),
@@ -382,5 +646,129 @@ mod tests {
         assert_eq!(state.current, Some(80.0));
         state.update_reading(Some(fresh), fresh.observed_at + TEMPERATURE_GRACE, 0.3);
         assert!(state.fallback);
+    }
+
+    const POINTS: [(f32, f32); 2] = [(40.0, 20.0), (85.0, 100.0)];
+    const REAR: ChannelId<'static> = ChannelId {
+        device: "rear",
+        slot: 0,
+    };
+
+    fn smooth() -> CurveResponse {
+        lianli_shared::fan_response::ResponsePreset::Smooth.response()
+    }
+
+    fn drive(
+        channels: &mut ResponseChannels,
+        source: &SensorSource,
+        raw: f32,
+        now: Instant,
+    ) -> f32 {
+        let following = Following {
+            curve: "calm",
+            source,
+            response: &smooth(),
+            points: &POINTS,
+        };
+        channels.percent(REAR, following, raw, now)
+    }
+
+    #[test]
+    fn the_unsmoothed_reading_lasts_as_long_as_the_smoothed_one() {
+        let now = Instant::now();
+        let mut state = TemperatureState::default();
+        state.update_smoothed(Some(40.0), now, 0.3);
+        state.update_smoothed(Some(60.0), now + Duration::from_secs(1), 0.3);
+        assert_eq!(state.current, Some(46.0));
+        assert_eq!(state.unsmoothed(), Some(60.0));
+        state.update_smoothed(None, now + Duration::from_secs(7), 0.3);
+        assert_eq!(state.unsmoothed(), None);
+    }
+
+    #[test]
+    fn a_channel_is_stepped_once_a_tick_however_often_it_is_asked() {
+        let (source, start) = (command("cpu"), Instant::now());
+        let mut channels = ResponseChannels::default();
+        let calm = drive(&mut channels, &source, 50.0, start);
+        let second = start + Duration::from_secs(1);
+        let once = drive(&mut channels, &source, 80.0, second);
+        assert_eq!(drive(&mut channels, &source, 80.0, second), once);
+        assert_eq!(drive(&mut channels, &source, 20.0, second), once);
+        assert!(once > calm && once < calm + 5.0);
+    }
+
+    #[test]
+    fn a_channel_moved_to_another_sensor_starts_afresh() {
+        let start = Instant::now();
+        let mut channels = ResponseChannels::default();
+        drive(&mut channels, &command("cpu"), 50.0, start);
+        let moved = drive(
+            &mut channels,
+            &command("gpu"),
+            80.0,
+            start + Duration::from_secs(1),
+        );
+        assert_eq!(moved, interpolate_curve(&POINTS, 80.0));
+    }
+
+    #[test]
+    fn a_channel_not_driven_in_a_tick_or_forgotten_starts_afresh() {
+        let (source, start) = (command("cpu"), Instant::now());
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut channels = ResponseChannels::default();
+        drive(&mut channels, &source, 50.0, start);
+        channels.end_tick(start);
+        assert!(drive(&mut channels, &source, 80.0, at(1)) < 45.0);
+
+        channels.end_tick(at(2));
+        let after_a_gap = drive(&mut channels, &source, 80.0, at(3));
+        assert_eq!(after_a_gap, interpolate_curve(&POINTS, 80.0));
+
+        channels.forget(REAR);
+        let after_a_loss = drive(&mut channels, &source, 50.0, at(4));
+        assert_eq!(after_a_loss, interpolate_curve(&POINTS, 50.0));
+    }
+
+    #[test]
+    fn a_curve_with_a_response_reports_the_temperature_it_follows() {
+        let source = SensorSource::Hwmon {
+            name: "lianli-test-unavailable".into(),
+            label: "cpu".into(),
+            device_path: String::new(),
+        };
+        let start = Instant::now();
+        let curve = FanCurve {
+            name: "calm".into(),
+            temp_source: Some(source.clone()),
+            temp_command: String::new(),
+            curve: POINTS.to_vec(),
+            response: Some(smooth()),
+            also: Vec::new(),
+            from_mode: false,
+        };
+        let curves = HashMap::from([("calm".to_string(), curve)]);
+        let evaluated = HashSet::from(["calm".to_string()]);
+        let mut temperatures: HashMap<SensorSource, TemperatureState> = HashMap::new();
+        let mut channels = ResponseChannels::default();
+        for (second, raw) in [(0, 50.0), (1, 70.0)] {
+            let now = start + Duration::from_secs(second);
+            temperatures
+                .entry(source.clone())
+                .or_default()
+                .update_smoothed(Some(raw), now, 1.0);
+            drive(&mut channels, &source, raw, now);
+        }
+
+        let published = current_curve_temperatures(&evaluated, &curves, &temperatures, &channels);
+        let shown = published["calm"].celsius.unwrap();
+        assert!(shown > 50.0 && shown < 51.0, "{shown}");
+
+        let plain = current_curve_temperatures(
+            &evaluated,
+            &curves,
+            &temperatures,
+            &ResponseChannels::default(),
+        );
+        assert_eq!(plain["calm"].celsius, Some(70.0));
     }
 }
