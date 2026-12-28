@@ -746,3 +746,43 @@ README now lists them as confirmed hardware and marks their rows in the
 device tables as working. Lighting is counted from that report and from the
 effects saved for those devices; which effects were tried was not recorded.
 The user also confirmed that the TL Wireless LCD fan screens work.
+
+## Built-in LCD templates (2026-12-28)
+
+The online template catalog cannot install on Windows, so on Windows the
+LCD page's catalog button is **Built-in templates**. It opens a gallery of 15
+templates that ship inside the app: nine laid out for the 400 px fan screens
+(Ring, Dual Ring, Tach, Big Digits, Pulse, Bars, Versus, Clock, Watch) and
+six for the 480 px cooler screen (Quad, Command Center, Cores, Chrono,
+Cooler, Traffic). Every template scales to either screen.
+
+- The template files are `crates/lianli-gui/src/constants/builtin-templates`.
+  They use no image, video or font files.
+- The gallery asks the daemon for the sensor it would pick for each reading
+  (CPU and GPU temperature and load, memory, network and disk speed), finds
+  the cooler's pump, and has the daemon draw each preview with live
+  readings.
+- **Add** saves the template to the user's own list through the same request
+  the editor uses. After that it is an ordinary template: it can be edited,
+  duplicated or deleted. A reading with no sensor on the machine stays
+  unset, and the card says so.
+- Clocks are 24-hour. Watch and Chrono redraw once a second for the second
+  hand.
+- The daemon is unchanged. Linux keeps the online catalog.
+
+The LCD page's file-access row is hidden on Windows unless a file has a
+problem, at the user's request. Linux keeps it because the row holds the
+managed-copies button there.
+
+Checked: a test that every built-in file matches the daemon's template
+format, needs no files and is not tied to one machine's sensors; the app's
+tests, Clippy and formatting on Windows and in WSL; the app's type and
+translation checks; the installed daemon matched all nine reading
+kinds and the pump on the test machine and drew all 15 templates with live
+readings; the gallery page in a browser with a stand-in for the app's
+backend, including adding, an already added template, a refused save and a
+missing sensor.
+
+Not checked: the gallery in the real app window, a template on a real
+screen, the hidden file-access row in a running app, and the Spanish and
+Chinese wording by a speaker.

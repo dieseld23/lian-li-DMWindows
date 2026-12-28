@@ -99,6 +99,7 @@ The state of each feature:
 | Drive temperatures | Listed for NVMe drives |
 | Intel CPU temperature | Added in 1.4.1-Win. Not yet tested on Intel hardware |
 | LCD images, video and sensor gauges | Reported working on the HydroShift LCD AIO screen and the TL Wireless LCD fan screens. Custom templates are not yet tested |
+| Built-in LCD templates | 15 ready-made templates, added from **Built-in templates** on the LCD page. The daemon draws all of them with live readings; not yet tried on a screen |
 | LCD pixel cleaner | Runs on the HydroShift LCD AIO |
 | Lighting effects | Reported working on the hardware above. Not every effect was tried |
 | Running as a Windows service | Works. Starting at boot is configured but not yet confirmed after a restart |
@@ -321,7 +322,8 @@ and by FFmpeg with the daemon's rights. Only use media you trust.
   monitoring files. It appears under the same name, so a configuration can
   move between Linux and Windows.
 - Desktop mode, hardware video encoding through VAAPI and the LCD template
-  catalog are not available.
+  catalog are not available. In place of the online catalog, the app carries
+  15 built-in LCD templates.
 - Messages that only exist on Windows are in English only for now.
 
 The Linux build is meant to keep working from the same source, with Windows
