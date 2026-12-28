@@ -17,12 +17,29 @@
       "height": 96,
       "kind": {
         "type": "clock_digital",
-        "format": "%H:%M",
+        "format": "%-I:%M",
         "font": {
           "path": null
         },
         "font_size": 92,
         "color": [240, 246, 255, 255],
+        "align": "left"
+      }
+    },
+    {
+      "id": "ampm",
+      "x": 238,
+      "y": 92,
+      "width": 60,
+      "height": 30,
+      "kind": {
+        "type": "clock_digital",
+        "format": "%p",
+        "font": {
+          "path": null
+        },
+        "font_size": 24,
+        "color": [132, 146, 170, 255],
         "align": "left"
       }
     },
@@ -51,7 +68,7 @@
       "height": 32,
       "kind": {
         "type": "clock_digital",
-        "format": "%d %B",
+        "format": "%B %-d",
         "font": {
           "path": null
         },

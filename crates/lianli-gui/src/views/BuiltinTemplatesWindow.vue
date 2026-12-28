@@ -1,8 +1,19 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
-import { AlertCircle, CheckCircle, Loader2, Plus, X } from "lucide-vue-next";
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { AlertCircle, CheckCircle, Clock, Loader2, Plus, X } from "lucide-vue-next";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { LcdTemplate, SensorCategory, SensorInfo, SensorSourceConfig } from "@/types";
+import SegmentedControl from "@/components/common/SegmentedControl.vue";
+import {
+  applyClockStyle,
+  DATE_STYLES,
+  dateExample,
+  loadClockStyle,
+  saveClockStyle,
+  type ClockStyle,
+  type DateStyle,
+  type HourStyle,
+} from "@/constants/builtinClock";
 import { BUILTIN_TEMPLATES } from "@/constants/builtinTemplates";
 import { useIpc } from "@/composables/useIpc";
 import { useLcdStore } from "@/stores/lcd";
@@ -15,7 +26,16 @@ interface Card {
   unmatched: boolean;
   preview: string;
   previewFailed: boolean;
+  renders: number;
 }
+
+type CardState = "new" | "outdated" | "added";
+
+const STATE_LABELS: Record<CardState, MessageKey> = {
+  new: "lcd.builtin.add",
+  outdated: "lcd.builtin.updateClock",
+  added: "lcd.builtin.added",
+};
 
 const ipc = useIpc();
 const lcd = useLcdStore();
@@ -24,14 +44,34 @@ const t = useTranslate();
 const loading = ref(true);
 const error = ref("");
 const cards = ref<Card[]>([]);
-const addedIds = ref<Set<string>>(new Set());
-const addingId = ref("");
-const addError = ref<{ id: string; text: string } | null>(null);
+const saved = ref<LcdTemplate[]>([]);
+const savingId = ref("");
+const saveError = ref<{ id: string; text: string } | null>(null);
+const style = ref<ClockStyle>(loadClockStyle());
 let disposed = false;
 onUnmounted(() => { disposed = true; });
 
+const hourOptions = computed<{ value: HourStyle; label: string }[]>(() => [
+  { value: "12", label: t("lcd.builtin.hour12") },
+  { value: "24", label: t("lcd.builtin.hour24") },
+]);
+const dateOptions = computed(() => {
+  const now = new Date();
+  return DATE_STYLES.map((value) => ({ value, label: dateExample(value, now) }));
+});
+
+function copyOf(template: LcdTemplate): LcdTemplate {
+  return JSON.parse(JSON.stringify(template));
+}
+
+const states = computed(() => new Map(cards.value.map((card): [string, CardState] => {
+  const mine = saved.value.find((template) => template.id === card.template.id);
+  if (!mine) return [card.template.id, "new"];
+  return [card.template.id, applyClockStyle(copyOf(mine), style.value) ? "outdated" : "added"];
+})));
+
 function bind(source: LcdTemplate, detected: Map<SensorCategory, SensorSourceConfig | null>, pump: SensorSourceConfig | null) {
-  const template: LcdTemplate = JSON.parse(JSON.stringify(source));
+  const template = copyOf(source);
   let unmatched = false;
   for (const widget of template.widgets) {
     if (!widget.kind?.source) continue;
@@ -48,6 +88,7 @@ function bind(source: LcdTemplate, detected: Map<SensorCategory, SensorSourceCon
       else unmatched = true;
     }
   }
+  applyClockStyle(template, style.value);
   return { template, unmatched };
 }
 
@@ -63,27 +104,31 @@ async function load() {
   const detected = new Map(categories.map((category, index) => [category, suggestions[index] ?? null]));
   const pumpSensor = sensors.find((sensor) => sensor.source.type === "aio_pump");
   const pump = pumpSensor ? sourceToConfig(pumpSensor.source) : null;
-  addedIds.value = new Set(installed.map((template) => template.id));
+  saved.value = installed;
   cards.value = BUILTIN_TEMPLATES.map(({ template, description }) => ({
     ...bind(template, detected, pump),
     description,
     preview: "",
     previewFailed: false,
+    renders: 0,
   }));
 }
 
-async function renderPreviews() {
-  for (const card of cards.value) {
+async function renderPreviews(list: Card[]) {
+  for (const card of list) {
     if (disposed) return;
+    const render = ++card.renders;
     try {
       const { jpeg_base64 } = await ipc.request<{ jpeg_base64: string }>("RenderTemplatePreview", {
         template: card.template,
         width: card.template.base_width,
         height: card.template.base_height,
       });
+      if (render !== card.renders) continue;
       card.preview = `data:image/jpeg;base64,${jpeg_base64}`;
+      card.previewFailed = false;
     } catch {
-      card.previewFailed = true;
+      if (render === card.renders) card.previewFailed = true;
     }
   }
 }
@@ -97,23 +142,39 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
-  void renderPreviews();
+  void renderPreviews(cards.value);
 });
 
-async function add(card: Card) {
-  if (addingId.value) return;
-  addingId.value = card.template.id;
-  addError.value = null;
+function setStyle(change: Partial<ClockStyle>) {
+  style.value = { ...style.value, ...change };
+  saveClockStyle(style.value);
+  void renderPreviews(cards.value.filter((card) => applyClockStyle(card.template, style.value)));
+}
+
+async function save(card: Card) {
+  if (savingId.value) return;
+  const id = card.template.id;
+  savingId.value = id;
+  saveError.value = null;
+  let updating = false;
   try {
     const current = await ipc.request<LcdTemplate[]>("GetLcdTemplates");
-    if (!current.some((template) => template.id === card.template.id)) {
-      await lcd.setTemplates([...current, card.template]);
+    const mine = current.find((template) => template.id === id);
+    updating = !!mine;
+    let next = current;
+    if (!mine) {
+      next = [...current, copyOf(card.template)];
+    } else {
+      const restyled = copyOf(mine);
+      if (applyClockStyle(restyled, style.value)) next = current.map((template) => (template === mine ? restyled : template));
     }
-    addedIds.value = new Set([...current.map((template) => template.id), card.template.id]);
+    if (next !== current) await lcd.setTemplates(next);
+    saved.value = next;
   } catch (e) {
-    addError.value = { id: card.template.id, text: t("lcd.builtin.addError", { name: card.template.name, error: String(e) }) };
+    const key: MessageKey = updating ? "lcd.builtin.updateError" : "lcd.builtin.addError";
+    saveError.value = { id, text: t(key, { name: card.template.name, error: String(e) }) };
   } finally {
-    addingId.value = "";
+    savingId.value = "";
   }
 }
 
@@ -138,6 +199,26 @@ function closeWindow() {
       <template v-else>
         <p class="intro">{{ t("lcd.builtin.intro") }}</p>
         <p v-if="error" class="error" role="alert"><AlertCircle :size="16" /> {{ error }}</p>
+        <div v-else class="clock-options">
+          <span class="option-label">{{ t("lcd.builtin.clockTime") }}</span>
+          <SegmentedControl
+            size="small"
+            :model-value="style.hours"
+            :options="hourOptions"
+            :label="t('lcd.builtin.clockTime')"
+            @update:model-value="(v: HourStyle) => setStyle({ hours: v })"
+          />
+          <span class="option-label">{{ t("lcd.builtin.dateFormat") }}</span>
+          <n-select
+            size="small"
+            class="date-select"
+            :value="style.date"
+            :options="dateOptions"
+            :aria-label="t('lcd.builtin.dateFormat')"
+            @update:value="(v: DateStyle) => setStyle({ date: v })"
+          />
+          <span class="clock-note muted">{{ t("lcd.builtin.clockNote") }}</span>
+        </div>
         <div class="grid">
           <div v-for="card in cards" :key="card.template.id" class="card tpl-card">
             <div class="preview">
@@ -152,17 +233,18 @@ function closeWindow() {
               </div>
               <div class="desc muted">{{ t(card.description) }}</div>
               <div v-if="card.unmatched" class="note">{{ t("lcd.builtin.unmatched") }}</div>
-              <div v-if="addError?.id === card.template.id" class="note failed" role="alert">{{ addError.text }}</div>
+              <div v-if="saveError?.id === card.template.id" class="note failed" role="alert">{{ saveError.text }}</div>
               <n-button
                 size="small"
                 type="primary"
-                :disabled="addedIds.has(card.template.id) || !!addingId"
-                :loading="addingId === card.template.id"
-                @click="add(card)"
+                :disabled="states.get(card.template.id) === 'added' || !!savingId"
+                :loading="savingId === card.template.id"
+                @click="save(card)"
               >
-                <template v-if="addedIds.has(card.template.id)" #icon><CheckCircle :size="14" /></template>
+                <template v-if="states.get(card.template.id) === 'added'" #icon><CheckCircle :size="14" /></template>
+                <template v-else-if="states.get(card.template.id) === 'outdated'" #icon><Clock :size="14" /></template>
                 <template v-else #icon><Plus :size="14" /></template>
-                {{ addedIds.has(card.template.id) ? t("lcd.builtin.added") : t("lcd.builtin.add") }}
+                {{ t(STATE_LABELS[states.get(card.template.id) ?? "new"]) }}
               </n-button>
             </div>
           </div>
@@ -179,6 +261,10 @@ function closeWindow() {
 .spacer { flex: 1; }
 .content { flex: 1; overflow-y: auto; padding: var(--space-1) 28px 28px; }
 .intro { margin: 0 0 var(--space-4); max-width: 72ch; color: var(--md-on-surface-variant); font-size: var(--font-size-sm); line-height: 1.5; }
+.clock-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-4); }
+.option-label { font-size: var(--font-size-sm); font-weight: 600; }
+.date-select { width: 190px; }
+.clock-note { flex-basis: 100%; font-size: var(--font-size-xs); line-height: 1.4; }
 .error { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-4); color: var(--danger); overflow-wrap: anywhere; }
 .state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-8); color: var(--md-on-surface-variant); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-4); }

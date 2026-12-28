@@ -102,7 +102,7 @@
       "height": 30,
       "kind": {
         "type": "clock_digital",
-        "format": "%a %d",
+        "format": "%a %-d",
         "font": {
           "path": null
         },
