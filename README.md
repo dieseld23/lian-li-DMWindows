@@ -39,7 +39,7 @@ interface is the same, and follows your Windows accent color and light or dark
 setting.
 
 **Contents:** [Why a Windows port](#why-a-windows-port) · [What it does](#what-it-does) ·
-[What works on Windows](#what-works-on-windows) · [Supported devices](#supported-devices) ·
+[Supported devices](#supported-devices) · [What works on Windows](#what-works-on-windows) ·
 [Requirements](#requirements) · [Installing](#installing) · [Building](#building) · [Running](#running) ·
 [Cooling safety](#cooling-safety) · [Security](#security) ·
 [Differences from the Linux app](#differences-from-the-linux-app) · [Credits](#credits)
@@ -71,18 +71,63 @@ Windows yet.
 - **Fits your desktop.** The interface follows your accent color and light or
   dark preference, in English, Spanish or Simplified Chinese.
 
+## Supported Devices
+
+The device support is the original project's. **Linux** is the original
+project's own Tested column: **Yes** means a user confirmed the device on real
+hardware there. **Windows** says whether it works with this port, confirmed on
+one machine (Ryzen 7 9800X3D, RTX 5080, Windows 11). **Not yet** means it has
+not been tried.
+
+### Wired controllers and AIOs (HID)
+
+| Device | Fan Control | RGB | LCD | Pump | Linux | Windows |
+|--------|:-----------:|:---:|:---:|:----:|:-----:|:-------:|
+| UNI FAN SL / AL / SL Infinity / SL V2 / AL V2 | 4 groups | Yes | - | - | Yes | Not yet |
+| UNI FAN TL Controller | 4 ports | Yes | - | - | Yes | Not yet |
+| UNI FAN TL LCD | 4 ports | Yes | 400x400 | - | Yes | Not yet |
+| Galahad II Trinity AIO | Yes | Yes | - | Yes | Yes | Not yet |
+| HydroShift LCD AIO | Yes | Yes | 480x480 | Yes | Yes | Yes |
+| Galahad II LCD / Vision AIO | Yes | Yes | 480x480 | Yes | Yes | Not yet |
+| Strimer Plus (wired) | - | Yes | - | - | Yes | Not yet |
+
+### Wireless (via TX/RX dongle)
+
+| Device | Fan Control | RGB | LCD | Pump | Linux | Windows |
+|--------|:-----------:|:---:|:---:|:----:|:-----:|:-------:|
+| UNI FAN TL V2 (LCD / LED) | Yes | Yes | 400x400 | - | Yes | Yes |
+| UNI FAN SL V3 (LCD / LED) | Yes | Yes | 400x400 | - | Yes | Not yet |
+| UNI FAN SL-INF | Yes | Yes | - | - | Yes | Not yet |
+| UNI FAN CL / RL120 | Yes | Yes | - | - | Not yet | Not yet |
+| HydroShift II LCD-C (Wireless) | Yes | Yes | - | Yes | Yes | Not yet |
+| HydroShift II LCD-S (Wireless) | Yes | Yes | - | Yes | Yes | Not yet |
+| Strimer Plus Wireless | - | Yes | - | - | Yes | Not yet |
+| Lancool 217 Wireless | - | Yes | - | - | Not yet | Not yet |
+| Lancool V150 Wireless | Yes | Yes | - | - | Not yet | Not yet |
+| Universal Screen 8.8" Wireless | - | Yes | - | - | Not yet | Not yet |
+
+Both V1 (VID 0x0416) and V2 (VID 0x1A86) wireless dongles are supported by the
+original project. Only V1 has been tried on Windows. Wireless control requires
+both TX and RX dongles.
+
+### USB LCD screens and AIOs
+
+| Device | Fan Control | RGB | LCD | Pump | Linux | Windows |
+|--------|:-----------:|:---:|:---:|:----:|:-----:|:-------:|
+| HydroShift II LCD Circle | Yes | Yes | 480x480 | Yes | Yes | Not yet |
+| HydroShift II LCD Square | Yes | Yes | 480x480 | Yes | Yes | Not yet |
+| Lancool 207 Digital | - | - | 720x1472 | - | Yes | Not yet |
+| Universal Screen 8.8" | - | Yes | 480x1920 | - | Yes | Not yet |
+| Vision 9.2" | - | - | 464x1920 | - | Yes | Not yet |
+| TL Flex LCD | Yes | Yes | 400x400 | - | Yes | Not yet |
+| SL Infinity Flex LCD | Yes | Yes | 400x400 | - | Not yet | Not yet |
+| HydroShift II OLED Curve | - | Yes | 1080x2288 | Yes | Yes | Not yet |
+
+If you try a device on Windows, please report the result.
+
 ## What works on Windows
 
-Tested on one machine: Ryzen 7 9800X3D, RTX 5080, Windows 11. This hardware
-is confirmed working on it:
-
-| Hardware | Connection | Working |
-|---|---|---|
-| HydroShift LCD AIO | Wired USB | Pump and fan speed, pump curve, screen, lighting |
-| UNI FAN TL Wireless, two groups | Wireless TX/RX dongles | Fan speed, fan curves, lighting |
-| UNI FAN TL Wireless LCD, one group of three | Wireless TX/RX dongles, screens on USB | Fan speed, fan curves, screens, lighting |
-
-The state of each feature:
+The state of each feature on the test machine:
 
 | Area | State |
 |---|---|
@@ -101,8 +146,8 @@ The state of each feature:
 | LCD images, video and sensor gauges | Reported working on the HydroShift LCD AIO screen and the TL Wireless LCD fan screens. Custom templates are not yet tested |
 | Built-in LCD templates | 15 ready-made templates, added from **Built-in templates** on the LCD page. The daemon draws all of them with live readings. Ring was added in the app and shown on the HydroShift screen; the others are not yet tried on a screen |
 | LCD pixel cleaner | Runs on the HydroShift LCD AIO |
-| Lighting effects | Reported working on the hardware above. Not every effect was tried |
-| OpenRGB SDK server | Reported working with the hardware above |
+| Lighting effects | Reported working on the wireless fan groups. Not every effect was tried |
+| OpenRGB SDK server | Reported working on the test machine |
 | Running as a Windows service | Works. Starting at boot is configured but not yet confirmed after a restart |
 | Setup program | In [Releases](https://github.com/dieseld23/lian-li-DMWindows/releases). Installing, updating in place and uninstalling were tested in Windows Sandbox, without devices attached |
 | Motherboard fan-header sync | Not available yet |
@@ -111,58 +156,6 @@ The state of each feature:
 
 A fuller list, including known gaps, is in
 [docs/windows-port-status.md](docs/windows-port-status.md).
-
-## Supported Devices
-
-The device support is the original project's. **Tested on Windows** means it
-was confirmed with this port; everything else is carried over from Linux and
-has not been tried here.
-
-### Wired controllers and AIOs (HID)
-
-| Device | Fan Control | RGB | LCD | Pump | Tested on Windows |
-|--------|:-----------:|:---:|:---:|:----:|:-----------------:|
-| UNI FAN SL / AL / SL Infinity / SL V2 / AL V2 | 4 groups | Yes | - | - | Not yet |
-| UNI FAN TL Controller | 4 ports | Yes | - | - | Not yet |
-| UNI FAN TL LCD | 4 ports | Yes | 400x400 | - | Not yet |
-| Galahad II Trinity AIO | Yes | Yes | - | Yes | Not yet |
-| HydroShift LCD AIO | Yes | Yes | 480x480 | Yes | Works |
-| Galahad II LCD / Vision AIO | Yes | Yes | 480x480 | Yes | Not yet |
-| Strimer Plus (wired) | - | Yes | - | - | Not yet |
-
-### Wireless (via TX/RX dongle)
-
-| Device | Fan Control | RGB | LCD | Pump | Tested on Windows |
-|--------|:-----------:|:---:|:---:|:----:|:-----------------:|
-| UNI FAN TL V2 (LCD / LED) | Yes | Yes | 400x400 | - | Works, both TL Wireless and TL Wireless LCD |
-| UNI FAN SL V3 (LCD / LED) | Yes | Yes | 400x400 | - | Not yet |
-| UNI FAN SL-INF | Yes | Yes | - | - | Not yet |
-| UNI FAN CL / RL120 | Yes | Yes | - | - | Not yet |
-| HydroShift II LCD-C (Wireless) | Yes | Yes | - | Yes | Not yet |
-| HydroShift II LCD-S (Wireless) | Yes | Yes | - | Yes | Not yet |
-| Strimer Plus Wireless | - | Yes | - | - | Not yet |
-| Lancool 217 Wireless | - | Yes | - | - | Not yet |
-| Lancool V150 Wireless | Yes | Yes | - | - | Not yet |
-| Universal Screen 8.8" Wireless | - | Yes | - | - | Not yet |
-
-Both V1 (VID 0x0416) and V2 (VID 0x1A86) wireless dongles are supported by the
-original project. Only V1 has been tried on Windows. Wireless control requires
-both TX and RX dongles.
-
-### USB LCD screens and AIOs
-
-| Device | Fan Control | RGB | LCD | Pump | Tested on Windows |
-|--------|:-----------:|:---:|:---:|:----:|:-----------------:|
-| HydroShift II LCD Circle | Yes | Yes | 480x480 | Yes | Not yet |
-| HydroShift II LCD Square | Yes | Yes | 480x480 | Yes | Not yet |
-| Lancool 207 Digital | - | - | 720x1472 | - | Not yet |
-| Universal Screen 8.8" | - | Yes | 480x1920 | - | Not yet |
-| Vision 9.2" | - | - | 464x1920 | - | Not yet |
-| TL Flex LCD | Yes | Yes | 400x400 | - | Not yet |
-| SL Infinity Flex LCD | Yes | Yes | 400x400 | - | Not yet |
-| HydroShift II OLED Curve | - | Yes | 1080x2288 | Yes | Not yet |
-
-If you try a device on Windows, please report the result.
 
 ## Requirements
 
