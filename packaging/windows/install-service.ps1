@@ -52,6 +52,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# A module path inherited from another PowerShell edition comes first otherwise, and its modules do not load here.
+$env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath"
 
 $ServiceName = 'LianLIDMDaemon'
 $DisplayName = 'Lian Li DM Daemon'
