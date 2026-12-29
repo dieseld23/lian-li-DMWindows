@@ -1,6 +1,6 @@
 //! Stands in for the microphone where the app cannot listen.
 
-use crate::microphone_setup::{MeterView, MicrophoneSettings};
+use crate::microphone_setup::{Keep, MeterView, MicrophoneSettings};
 use anyhow::{bail, Result};
 use lianli_tuning::hearing::Heard;
 use std::time::Instant;
@@ -31,7 +31,12 @@ pub fn unfiltered(_name: Option<&str>) -> Result<bool> {
     bail!(NOT_HERE)
 }
 
-pub fn measure(_name: Option<&str>, _seconds: f32, _each_moment: bool) -> Result<(Heard, Instant)> {
+pub fn measure(
+    _name: Option<&str>,
+    _seconds: f32,
+    _each_moment: bool,
+    _keep: Option<Keep>,
+) -> Result<(Heard, Instant)> {
     bail!(NOT_HERE)
 }
 

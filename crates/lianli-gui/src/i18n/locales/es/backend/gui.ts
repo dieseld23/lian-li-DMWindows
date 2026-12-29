@@ -110,6 +110,8 @@ const messages: typeof en = {
     daemonLost: "El daemon dejó de responder",
     nothingChosen: "No se eligió ninguna prueba",
     startFailed: "No se pudo iniciar la calibración: {error}",
+    noRecordings: "No hay grabaciones en este equipo",
+    recordingsNotDeleted: "No se pudieron eliminar las grabaciones: {error}",
     microphoneDenied:
       "Windows no permite que las aplicaciones usen el micrófono. Permítelo en Configuración de Windows, en Privacidad y seguridad, Micrófono",
     microphoneFailed: "No se pudo usar el micrófono: {error}",

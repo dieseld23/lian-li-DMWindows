@@ -35,6 +35,7 @@ fn plan(counts: &[u8]) -> WholePlan {
         minimums: Some(vec![LEAST; counts.len()]),
         playbacks: Vec::new(),
         before: None,
+        enhanced: false,
     }
 }
 
@@ -77,6 +78,8 @@ struct Rig {
     stands_below: Option<(usize, u8)>,
     /// A group that is this much louder between two of its speeds, in rpm.
     rings: Option<(usize, f32, f32, f32)>,
+    /// Reports stand still from the first second to the second.
+    frozen: Option<(usize, f64, f64)>,
     /// Two groups that amplify each other between two speeds, in rpm.
     clash: Option<(usize, usize, f32, f32)>,
     /// The level at every tick since the listen began.
@@ -153,6 +156,7 @@ impl Rig {
             gpu_usage: 2.0,
             stands_below: None,
             rings: None,
+            frozen: None,
             clash: None,
             now: 0.0,
             fans: counts
@@ -320,7 +324,10 @@ impl Rig {
         };
         self.reported.resize(self.turning.len(), Vec::new());
         for (group, reported) in self.reported.iter_mut().enumerate() {
-            let quiet = self.radio && (self.now as usize + 7 * group) % 25 < 12;
+            let quiet = (self.radio && (self.now as usize + 7 * group) % 25 < 12)
+                || self
+                    .frozen
+                    .is_some_and(|(of, from, to)| of == group && (from..to).contains(&self.now));
             if !quiet || reported.is_empty() {
                 *reported = self.turning[group].iter().map(|rpm| rpm + wobble).collect();
             }
@@ -381,6 +388,11 @@ impl Rig {
                     level_db: self.heard_db(),
                     moments: if request.moments {
                         self.moments.clone()
+                    } else {
+                        Vec::new()
+                    },
+                    close_db: if request.close.is_some() {
+                        vec![(self.sound().level_db * 10.0) as i16; 4]
                     } else {
                         Vec::new()
                     },
@@ -1008,7 +1020,14 @@ fn the_time_given_up_front_is_about_what_it_takes() {
     let mut rig = Rig::new(&[2, 3, 3], false);
     rig.radio = true;
     rig.record();
-    let planned = f64::from(whole_seconds(&groups(&[2, 3, 3]), true, false, 0, &[]));
+    let planned = f64::from(whole_seconds(
+        &groups(&[2, 3, 3]),
+        true,
+        false,
+        0,
+        false,
+        &[],
+    ));
     assert!(
         (0.8..=1.25).contains(&(rig.now / planned)),
         "{} of {planned}",
@@ -1291,6 +1310,198 @@ fn a_cards_slowest_speed_is_heard_while_it_runs_at_it() {
     assert_eq!(slowest.percent, 30);
     assert!((800..1000).contains(&slowest.rpm), "{slowest:?}");
     assert!(slowest.added_db > 3.0, "{slowest:?}");
+}
+
+fn enhanced(counts: &[u8], before: Option<SoundRecord>, created: u64) -> Rig {
+    let mut rig = Rig::new(counts, false);
+    let plan = WholePlan {
+        enhanced: true,
+        before,
+        ..plan(counts)
+    };
+    rig.run = Run::Whole(WholeRun::new(2, created, plan).unwrap());
+    rig
+}
+
+#[test]
+fn an_enhanced_part_holds_still_while_it_looks_closely() {
+    let mut rig = enhanced(&[2, 3], None, 100);
+    let record = rig.record();
+    let percents = |wanted: &dyn Fn(&Part) -> Option<u8>| -> Vec<u8> {
+        let parts = record.held.iter().map(|take| &take.part);
+        parts.filter_map(wanted).collect()
+    };
+    let group = percents(&|part| match part {
+        Part::Group { group: 1, percent } => Some(*percent),
+        _ => None,
+    });
+    assert_eq!(group, [40, 50, 60, 70, 80, 90, 100]);
+    let pump = percents(&|part| match part {
+        Part::Pump { percent } => Some(*percent),
+        _ => None,
+    });
+    assert_eq!(pump, [25, 50, 75, 100]);
+    let fans = percents(&|part| match part {
+        Part::Fan { percent, .. } => Some(*percent),
+        _ => None,
+    });
+    assert_eq!(fans, [100; 5]);
+    assert_eq!(record.held[0].part, Part::Reference);
+    let names: std::collections::BTreeSet<&str> = record
+        .held
+        .iter()
+        .map(|take| take.recording.as_deref().unwrap())
+        .collect();
+    assert_eq!(names.len(), record.held.len(), "each has its own recording");
+    assert!(names.iter().all(|name| name.starts_with("100/")));
+    for take in &record.held {
+        assert!(take.reached && !take.unsure, "{take:?}");
+        assert_eq!(take.close_db.len(), 4);
+        if let Part::Group { group, percent } = take.part {
+            let rpm = f32::from(take.rpm[group][0]);
+            assert!((rpm - rpm_at(percent)).abs() < 10.0, "{take:?}");
+        }
+    }
+    // While it looks closely nothing changes speed.
+    let looks = rig.outputs.windows(2).filter(|pair| {
+        let close = |output: &Output| {
+            let listen = output.status.listen.as_ref();
+            listen
+                .filter(|listen| listen.close.is_some())
+                .map(|listen| listen.step_id)
+        };
+        close(&pair[0]).is_some() && close(&pair[0]) == close(&pair[1])
+    });
+    let mut count = 0;
+    for pair in looks {
+        assert_eq!((&pair[0].fans, pair[0].pump), (&pair[1].fans, pair[1].pump));
+        count += 1;
+    }
+    assert!(count > 100);
+    let plain = Rig::new(&[2, 3], false).record();
+    assert!(plain.held.is_empty());
+    assert_eq!(plain.takes.len(), record.takes.len());
+}
+
+#[test]
+fn an_old_report_is_not_taken_for_a_steady_new_speed() {
+    let mut rig = enhanced(&[2, 3], None, 100);
+    let holding = |output: &Output| {
+        let FanCommand::Each(speeds) = &output.fans else {
+            return false;
+        };
+        let held = matches!(output.status.focus, Some(TuningFocus::Everything));
+        held && output.status.step > 6 && speeds[..] == [[60; 4]; 2]
+    };
+    while !rig.outputs.last().is_some_and(holding) {
+        assert!(rig.tick().is_none());
+    }
+    let from = rig.now;
+    rig.frozen = Some((1, from, from + 30.0));
+    while !rig
+        .outputs
+        .last()
+        .unwrap()
+        .status
+        .listen
+        .as_ref()
+        .is_some_and(|listen| listen.close.is_some())
+    {
+        assert!(rig.tick().is_none());
+    }
+    assert!(
+        rig.now >= from + 30.0,
+        "it listened after {} s",
+        rig.now - from
+    );
+}
+
+#[test]
+fn a_close_look_is_added_to_a_part_that_was_finished_before() {
+    let mut first = Rig::new(&[2, 3], false);
+    let plain = first.record();
+    assert_eq!(plain.ended_unix, Some(100 + first.now as u64 - 1));
+    let day = 24 * 3600;
+    let mut rig = enhanced(&[2, 3], Some(plain.clone()), 3 * day);
+    let record = rig.record();
+    assert_eq!(record.takes, plain.takes);
+    assert!(record.held.len() > 20);
+    assert!(record.ended_unix > Some(3 * day));
+    let mut whole = enhanced(&[2, 3], None, 100);
+    whole.record();
+    assert!(
+        rig.now < whole.now - 0.8 * first.now,
+        "{} of {}",
+        rig.now,
+        whole.now
+    );
+    // Once it has one, or is old, everything is heard anew.
+    for (before, created) in [(record, 3 * day + 9_000), (plain, 9 * day)] {
+        let mut again = enhanced(&[2, 3], Some(before), created);
+        again.record();
+        assert!(again.now > whole.now - 60.0);
+    }
+}
+
+#[test]
+fn the_time_given_up_front_covers_the_close_look() {
+    let mut rig = enhanced(&[2, 3, 3], None, 100);
+    rig.radio = true;
+    rig.record();
+    let planned = f64::from(whole_seconds(
+        &groups(&[2, 3, 3]),
+        true,
+        false,
+        0,
+        true,
+        &[],
+    ));
+    assert!(
+        (0.8..=1.25).contains(&(rig.now / planned)),
+        "{} of {planned}",
+        rig.now
+    );
+}
+
+#[test]
+fn a_fan_is_compared_at_the_speed_it_was_held_at() {
+    let mut rig = enhanced(&[3], None, 100);
+    rig.fans[0][2] = 8e-7;
+    let mut record = rig.record();
+    let of_fan = |part: &Part, who: usize| matches!(part, Part::Fan { fan, .. } if *fan == who);
+    // On its way through the speeds this one never seemed to get going.
+    for take in &mut record.takes {
+        if of_fan(&take.part, 0) {
+            take.level_db = take.reference_db;
+            take.rpm[0][0] = 646;
+        }
+    }
+    let sound = sound_profile(&record);
+    let full = |fan: usize| step(&sound.groups[0].fans[fan], 100);
+    assert!(full(0).rpm.abs_diff(full(1).rpm) < 10);
+    assert!((full(0).added_db - full(1).added_db).abs() < 0.5);
+    assert!(full(2).added_db > full(1).added_db + 3.0);
+}
+
+#[test]
+fn a_close_look_is_drawn_and_knows_how_many_blades_a_fan_has() {
+    use lianli_shared::tuning::PictureOf;
+    let mut rig = enhanced(&[2, 3], None, 100);
+    let drawn = crate::sound_map::pictures(&rig.record());
+    assert_eq!(drawn.close_quiet_db.len(), 4);
+    let of = |wanted: PictureOf| drawn.close.iter().find(|picture| picture.of == wanted);
+    let group = of(PictureOf::Group {
+        device_id: "wireless:01".into(),
+    })
+    .unwrap();
+    assert_eq!(group.blades, Some(BLADES as u8));
+    assert_eq!(group.rows.len(), 7);
+    assert!(group
+        .rows
+        .windows(2)
+        .all(|pair| pair[0].percent < pair[1].percent));
+    let pump = of(PictureOf::Pump).unwrap();
+    assert_eq!(pump.blades, None, "none of its pitches follows it");
 }
 
 #[test]

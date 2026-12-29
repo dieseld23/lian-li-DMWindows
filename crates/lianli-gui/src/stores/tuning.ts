@@ -211,6 +211,18 @@ export const useTuningStore = defineStore("tuning", () => {
     await refreshProfile();
   }
 
+  /** Deletes the results of one test, or of all of them, with the recordings that belong to them. */
+  async function forget(part: TuningPart | null) {
+    busy.value = true;
+    try {
+      await ipc.request("ForgetTuning", { part });
+      if (part === null || part === "sound") await invoke("tuning_recordings_delete");
+    } finally {
+      busy.value = false;
+      await refreshProfile();
+    }
+  }
+
   async function dropImported() {
     await ipc.request("DropImportedModes");
     await refreshProfile();
@@ -223,6 +235,7 @@ export const useTuningStore = defineStore("tuning", () => {
     checkAnswer,
     importAnswer,
     dropImported,
+    forget,
     status,
     view,
     microphoneAvailable,

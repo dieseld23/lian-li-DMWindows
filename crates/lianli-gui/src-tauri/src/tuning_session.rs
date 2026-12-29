@@ -8,13 +8,15 @@
 
 use crate::away::Awake;
 use crate::command_error::CommandError;
+use crate::microphone_setup::Keep;
 use crate::tuning_load::CpuLoad;
-use crate::{microphone, microphone_setup};
+use crate::{microphone, microphone_setup, recordings};
 use lianli_shared::tuning::{
     ListenRequest, LoudnessReport, TuningAction, TuningClientUpdate, TuningOptions, TuningState,
     TuningStatus,
 };
 use lianli_shared::ui_message::UiMessage;
+use lianli_tuning::spectrum::look_closer;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -90,7 +92,16 @@ fn listen(shared: &Arc<Shared>, request: ListenRequest) {
             let seconds = request.seconds.map_or(LISTEN_SECONDS, |seconds| {
                 f32::from(seconds).min(MAX_LISTEN_SECONDS)
             });
-            match microphone::measure(shared.microphone.as_deref(), seconds, request.moments) {
+            let mut keep = |samples: &[f32], sample_rate: u32| {
+                let name = request.close.as_deref().unwrap_or_default();
+                if let Err(error) = recordings::save(name, samples, sample_rate) {
+                    tracing::warn!("A recording could not be kept: {error}");
+                }
+            };
+            let close = request.close.is_some();
+            let keep = close.then_some(&mut keep as Keep);
+            let name = shared.microphone.as_deref();
+            match microphone::measure(name, seconds, request.moments, keep) {
                 Ok((heard, began)) => {
                     if let Ok(mut report) = shared.report.lock() {
                         let heard = LoudnessReport {
@@ -98,7 +109,11 @@ fn listen(shared: &Arc<Shared>, request: ListenRequest) {
                             level_db: heard.level_db,
                             spread_db: heard.spread_db,
                             bands_db: heard.spectrum.bands_db,
-                            tones: heard.spectrum.tones,
+                            tones: if close {
+                                heard.close.tones
+                            } else {
+                                heard.spectrum.tones
+                            },
                             series_db: if request.series {
                                 heard.series_db
                             } else {
@@ -106,6 +121,7 @@ fn listen(shared: &Arc<Shared>, request: ListenRequest) {
                             },
                             began_ago_s: None,
                             moments: heard.moments,
+                            close_db: heard.close.close_db,
                         };
                         *report = Some((heard, began));
                     }
@@ -250,6 +266,63 @@ pub async fn tuning_start(
         .map_err(|error| format!("calibration start join error: {error}"))?
 }
 
+/// Shows the recordings of enhanced Sound tests in the file manager.
+#[tauri::command]
+pub fn tuning_recordings() -> Result<(), CommandError> {
+    let missing = || {
+        CommandError::ui(
+            "There are no recordings on this PC",
+            UiMessage::new("gui.tuning.noRecordings"),
+        )
+    };
+    let folder = crate::recordings::folder()
+        .filter(|folder| folder.is_dir())
+        .ok_or_else(missing)?;
+    let viewer = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(viewer)
+        .arg(folder)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| CommandError::from(error.to_string()))
+}
+
+/// The levels between two pitches of one recording, finer than what the test
+/// itself kept. Nothing where the recording is gone.
+#[tauri::command]
+pub async fn tuning_look_closer(
+    recording: String,
+    from_hz: f32,
+    to_hz: f32,
+    fineness: u8,
+) -> Result<Option<Vec<f32>>, CommandError> {
+    const POINTS: usize = 720;
+    if !(1.0..=to_hz).contains(&from_hz) || to_hz > 24_000.0 {
+        return Err("those pitches cannot be shown".to_string().into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let (samples, rate) = recordings::load(&recording)?;
+        let levels = look_closer(&samples, rate, (from_hz, to_hz), POINTS, fineness);
+        (!levels.is_empty()).then_some(levels)
+    })
+    .await
+    .map_err(|error| CommandError::from(error.to_string()))
+}
+
+/// Deletes the recordings, along with the Sound test they came from.
+#[tauri::command]
+pub fn tuning_recordings_delete() -> Result<(), CommandError> {
+    crate::recordings::forget_all().map_err(|error| {
+        CommandError::ui(
+            format!("The recordings could not be deleted: {error}"),
+            UiMessage::new("gui.tuning.recordingsNotDeleted").param("error", error),
+        )
+    })
+}
+
 #[tauri::command]
 pub fn tuning_action(action: TuningAction) {
     act(action);
@@ -329,6 +402,7 @@ mod tests {
             seconds: None,
             series: false,
             moments: false,
+            close: None,
         };
         let mut listening = status(TuningState::Running, false, 0);
         listening.listen = Some(request.clone());

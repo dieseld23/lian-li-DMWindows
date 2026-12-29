@@ -178,6 +178,12 @@ fn unread_parts(set: &ImportedSet, known: &BTreeMap<String, SensorSource>) -> BT
         .collect()
 }
 
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
 /// Whether a part listens to the PC with nothing loaded.
 fn listens_only(part: TuningPart) -> bool {
     matches!(part, TuningPart::Sound | TuningPart::SoundCheck)
@@ -413,13 +419,15 @@ impl TuningHost {
                 return sound::check_seconds(&groups);
             }
             drop(state);
-            let done = self.unfinished_sound().map(|record| record.done);
+            let before = self.sound_before(options.enhanced);
+            let done = before.map(|record| record.done);
             return sound::whole_seconds(
                 &groups,
                 pump.is_some(),
                 options.include_card && self.card_testable(),
                 self.profile()
                     .map_or(0, |profile| playbacks(&profile).len()),
+                options.enhanced,
                 &done.unwrap_or_default(),
             );
         }
@@ -539,9 +547,7 @@ impl TuningHost {
         labels: &[String],
     ) -> Result<ImportedSet, ImportRefusal> {
         let description = store::load_description(&self.profile_path);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
+        let now = now_unix();
         Checker {
             record,
             pump_part,
@@ -565,6 +571,49 @@ impl TuningHost {
 
     pub fn drop_imported(&self) -> Result<(), UiError> {
         self.set_imported(None)
+    }
+
+    /// Deletes what one part measured, or everything, and works the modes out
+    /// again from what is left. Nothing the fans follow now changes.
+    pub fn forget(&self, part: Option<TuningPart>) -> Result<(), UiError> {
+        const KEPT: [TuningPart; 5] = [
+            TuningPart::FansCpu,
+            TuningPart::Game,
+            TuningPart::Pump,
+            TuningPart::Sound,
+            TuningPart::Quick,
+        ];
+        let run_path = store::run_path(&self.profile_path);
+        let run = {
+            let inner = self.inner.lock();
+            if inner.running || !inner.runner_gone {
+                return Err(refusal(
+                    "deleteWhileRunning",
+                    "Wait for the test to finish before deleting results",
+                ));
+            }
+            let mut run = store::load_run(&run_path);
+            let gone: Vec<TuningPart> = part.map_or(KEPT.to_vec(), |part| vec![part]);
+            gone.iter().for_each(|part| run.forget(*part));
+            store::save_run(&run_path, &run).map_err(not_saved)?;
+            for part in gone {
+                log::forget(&log::path_for(&self.profile_path, part));
+            }
+            run
+        };
+        let profile = run.merged().map(|measured| self.rebuild(&run, measured));
+        match &profile {
+            Some(profile) => store::save(&self.profile_path, profile).map_err(not_saved)?,
+            None => match std::fs::remove_file(&self.profile_path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(not_saved(error.into()));
+                }
+                _ => {}
+            },
+        }
+        info!("Results of {part:?} were deleted on request");
+        self.inner.lock().profile = Some(profile);
+        Ok(())
     }
 
     fn set_imported(&self, imported: Option<ImportedSet>) -> Result<(), UiError> {
@@ -617,12 +666,13 @@ impl TuningHost {
 
     /// A Sound part that was stopped and may be gone on with.
     fn unfinished_sound(&self) -> Option<SoundRecord> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
-        store::load_run(&store::run_path(&self.profile_path))
-            .sound_started
-            .filter(|record| record.may_go_on(now))
+        store::load_run(&store::run_path(&self.profile_path)).unfinished_sound(now_unix())
+    }
+
+    /// What a new Sound part may build on.
+    fn sound_before(&self, enhanced: bool) -> Option<SoundRecord> {
+        let run = store::load_run(&store::run_path(&self.profile_path));
+        run.sound_before(enhanced, now_unix())
     }
 
     /// Of the last Sound part, or of one that was stopped.
@@ -633,6 +683,12 @@ impl TuningHost {
 
     pub fn sound_unfinished(&self) -> bool {
         self.unfinished_sound().is_some()
+    }
+
+    /// Whether an enhanced Sound part only adds to what was heard before.
+    pub fn sound_addable(&self) -> bool {
+        self.sound_before(true)
+            .is_some_and(|record| record.ended_unix.is_some())
     }
 
     /// Asked again until it can be: another program may let go of it.
@@ -758,7 +814,7 @@ impl TuningHost {
                 card = Some(card::CardOwner::new(fans, marker));
             }
             played = self.profile().as_ref().map(playbacks).unwrap_or_default();
-            unfinished = self.unfinished_sound();
+            unfinished = self.sound_before(options.enhanced);
         }
         let available = Available {
             sources: sensors.sources(),
@@ -773,9 +829,7 @@ impl TuningHost {
             logical_cores: std::thread::available_parallelism()
                 .map_or(1, |cores| cores.get() as u32),
         };
-        let created_unix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
+        let created_unix = now_unix();
         let targets: Vec<runner::Target> = groups
             .iter()
             .map(|group| runner::Target {
@@ -809,6 +863,7 @@ impl TuningHost {
                     minimums: seed.map(|seed| seed.group_min),
                     playbacks: played,
                     before: unfinished,
+                    enhanced: options.enhanced,
                 };
                 WholeRun::new(run_id, created_unix, plan)
                     .map(|run| runner::Engine::Whole(Box::new(run)))
@@ -1562,6 +1617,51 @@ mod tests {
             TuningState::Aborted,
         );
         assert_eq!(store::load_run(&path), stored);
+    }
+
+    #[test]
+    fn a_deleted_test_no_longer_counts_and_the_others_do() {
+        let (_directory, host) = host();
+        let groups = [fan_group("wireless:aa", 3)];
+        let finish = |part, outcome| {
+            host.set_running_for_test(true);
+            host.inner.lock().part = part;
+            host.finish(outcome, ended(TuningState::Finished), None);
+        };
+        let record = || Box::new(record_of(&groups));
+        finish(TuningPart::FansCpu, Outcome::Completed(record()));
+        let sound = SoundRecord {
+            created_unix: 5,
+            groups: vec![lianli_tuning::sound::SoundGroup {
+                device_id: "wireless:aa".into(),
+                fan_count: 3,
+                min_percent: 11,
+                separate: false,
+            }],
+            ..SoundRecord::default()
+        };
+        finish(TuningPart::Sound, Outcome::Sounded(Box::new(sound)));
+        let log = log::path_for(&host.profile_path, TuningPart::Sound);
+        std::fs::write(&log, "t_s").unwrap();
+        let dates = || host.profile().map(|profile| profile.part_dates);
+        assert!(dates().unwrap().contains_key(&TuningPart::Sound));
+
+        host.set_running_for_test(true);
+        assert!(host.forget(Some(TuningPart::Sound)).is_err());
+        host.set_running_for_test(false);
+        host.forget(Some(TuningPart::Sound)).unwrap();
+        assert_eq!(
+            dates().unwrap().into_keys().collect::<Vec<_>>(),
+            [TuningPart::FansCpu]
+        );
+        assert!(!log.exists());
+        assert_eq!(store::load(&host.profile_path), host.profile());
+
+        host.forget(None).unwrap();
+        assert!(host.profile().is_none() && !host.profile_path.exists());
+        let left = store::load_run(&store::run_path(&host.profile_path));
+        assert_eq!(left, store::StoredRun::default());
+        host.forget(None).unwrap();
     }
 
     #[test]

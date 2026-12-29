@@ -8,6 +8,7 @@ import { useDevicesStore } from "@/stores/devices";
 import { useLanguageStore } from "@/stores/language";
 import { useTuningStore } from "@/stores/tuning";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
+import SoundDetail from "@/components/fans/SoundDetail.vue";
 import FindingsWindow from "@/components/fans/FindingsWindow.vue";
 import ImportAnswer from "@/components/fans/ImportAnswer.vue";
 import MicrophonePicker from "@/components/fans/MicrophonePicker.vue";
@@ -100,6 +101,7 @@ const part = ref<TuningPart>("fans_cpu");
 const listenQuickly = ref(true);
 /** Off until asked for: it takes the card's fans over for a minute. */
 const includeCard = ref(false);
+const enhanced = ref(false);
 const roomStart = ref<number | null>(null);
 const roomEnd = ref<number | null>(null);
 const panel = ref<"test" | "describe" | "import" | "microphone" | "schedule" | null>(null);
@@ -116,6 +118,7 @@ const options = computed<TuningOptions>(() => ({
   include_gpu: part.value === "game",
   include_pump: true,
   include_card: part.value === "sound" && includeCard.value && (tuning.view?.card_testable ?? false),
+  enhanced: part.value === "sound" && enhanced.value,
 }));
 const finishedPart = computed(() => (status.value?.state === "finished" ? tuning.lastPart : null));
 const minutes = computed(() => {
@@ -289,7 +292,11 @@ function saveRoomEnd() {
 function confirmRun() {
   dialog.warning({
     title: t("tuning.confirm.title", { part: t(PART_NAME_KEYS[part.value]) }),
-    content: () => [h("p", confirmText()), options.value.include_card ? h("p", t("tuning.confirm.withCard")) : null],
+    content: () => [
+      h("p", confirmText()),
+      options.value.enhanced ? h("p", t("tuning.confirm.enhanced")) : null,
+      options.value.include_card ? h("p", t("tuning.confirm.withCard")) : null,
+    ],
     positiveText: t("tuning.confirm.start"),
     negativeText: t("common.cancel"),
     onPositiveClick: () => {
@@ -356,7 +363,10 @@ onUnmounted(() => tuning.unwatch());
 <template>
   <section v-if="supported" ref="card" class="card section cooling-modes">
     <div class="section-head">
-      <h2 class="section-title">{{ t("tuning.card.title") }}</h2>
+      <h2 class="section-title">
+        {{ t("tuning.card.title") }}
+        <n-tag size="small" round :bordered="false">{{ t("tuning.card.experimental") }}</n-tag>
+      </h2>
     </div>
 
     <n-alert v-if="status?.card_stuck" type="error" :show-icon="false">{{ t("tuning.card.cardStuck") }}</n-alert>
@@ -510,6 +520,7 @@ onUnmounted(() => tuning.unwatch());
             <n-button size="small" @click="panel = 'microphone'">{{ t("tuning.card.microphoneSetup") }}</n-button>
           </MicrophonePicker>
         </template>
+        <SoundDetail v-if="part === 'sound'" v-model="enhanced" />
         <template v-if="part === 'sound' && tuning.view?.card_testable">
           <n-checkbox v-model:checked="includeCard">{{ t("tuning.card.includeCard") }}</n-checkbox>
           <p class="hint option-hint">{{ t("tuning.card.includeCardHint") }}</p>

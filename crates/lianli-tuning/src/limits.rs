@@ -128,6 +128,13 @@ pub const GLIDE_TOP_S: f32 = 2.0;
 pub const PIECE_REPEATS: u8 = 2;
 pub const REFERENCE_LISTEN_SECONDS: u8 = 5;
 pub const PLAYED_LISTEN_SECONDS: u8 = 8;
+/// The enhanced Sound part holds each of these speeds and listens for longer.
+pub const HELD_LISTEN_SECONDS: u8 = 20;
+pub const HELD_FANS: [u8; 7] = [40, 50, 60, 70, 80, 90, 100];
+pub const HELD_PUMP: [u8; 4] = [25, 50, 75, 100];
+pub const HELD_CARD: [u8; 5] = [40, 55, 70, 85, 100];
+/// Its close look may be added to a finished Sound part for so long.
+pub const SOUND_ADD_SECONDS: u64 = 7 * 24 * 60 * 60;
 /// A Sound part that was stopped is gone on with for so long.
 pub const SOUND_RESUME_SECONDS: u64 = 24 * 60 * 60;
 /// The graphics card keeps its own control of its fans from here on.

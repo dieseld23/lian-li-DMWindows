@@ -268,6 +268,7 @@ const messages: typeof en = {
     gameNeedsFansPart: "Ejecuta primero la parte Ventiladores y CPU, con los mismos ventiladores conectados",
     graphicsUnreadable: "No se pueden leer la temperatura ni la carga de la tarjeta gráfica, así que la parte Juego no puede ejecutarse",
     runActive: "Espera a que termine la calibración antes de aplicar un modo",
+    deleteWhileRunning: "Espera a que termine la prueba antes de eliminar resultados",
     noProfile: "Primero ejecuta una calibración",
     unknownRun: "Esa calibración no está en curso",
     abort: {

@@ -476,6 +476,7 @@ fn handle_request(
         IpcRequest::CheckCoolingAnswer { text } => super::tuning::check_answer(state, &text),
         IpcRequest::ImportCoolingAnswer { text } => super::tuning::import_answer(state, &text),
         IpcRequest::DropImportedModes => super::tuning::drop_imported(state),
+        IpcRequest::ForgetTuning { part } => super::tuning::forget(state, part),
         IpcRequest::GetPcDescription => super::tuning::get_description(state),
         IpcRequest::SetPcDescription { description } => {
             super::tuning::set_description(state, description)

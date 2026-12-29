@@ -2,10 +2,10 @@
 
 use crate::command_error::CommandError;
 use lianli_shared::cooling_answer::MAX_ANSWER_BYTES;
+use lianli_shared::ipc::IpcRequest;
 use lianli_shared::tuning::TuningPart;
 use lianli_shared::ui_message::UiMessage;
 use serde::Deserialize;
-use serde_json::json;
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use tauri::WebviewWindow;
@@ -40,11 +40,8 @@ fn write_failed(error: std::io::Error) -> CommandError {
     )
 }
 
-fn ask<T: serde::de::DeserializeOwned>(
-    method: &str,
-    params: serde_json::Value,
-) -> Result<T, CommandError> {
-    let data = crate::ipc::request_expected(method, params, None)?;
+fn ask<T: serde::de::DeserializeOwned>(request: IpcRequest) -> Result<T, CommandError> {
+    let data = crate::ipc::send(request)?;
     serde_json::from_value(data).map_err(|error| CommandError::from(error.to_string()))
 }
 
@@ -105,7 +102,7 @@ fn write_log(
 }
 
 fn export_to(parent: &Path, stamp: &str) -> Result<PathBuf, CommandError> {
-    let export: Export = ask("ExportCooling", json!({}))?;
+    let export: Export = ask(IpcRequest::ExportCooling)?;
     let folder = fresh_folder(parent, stamp).map_err(write_failed)?;
     for file in export.files.iter().filter(|file| plain(&file.name)) {
         std::fs::write(folder.join(&file.name), &file.text).map_err(write_failed)?;
@@ -119,10 +116,11 @@ fn export_to(parent: &Path, stamp: &str) -> Result<PathBuf, CommandError> {
             TuningPart::Whole | TuningPart::FansCpu => "run_fans_cpu.csv",
         };
         write_log(&folder.join(name), |offset| {
-            ask(
-                "GetTuningLog",
-                json!({ "part": part, "offset": offset, "limit": PAGE_LINES }),
-            )
+            ask(IpcRequest::GetTuningLog {
+                part,
+                offset,
+                limit: PAGE_LINES,
+            })
         })?;
     }
     Ok(folder)

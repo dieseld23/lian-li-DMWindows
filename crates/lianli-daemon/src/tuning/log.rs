@@ -22,6 +22,16 @@ pub fn path_for(profile_path: &Path, part: TuningPart) -> PathBuf {
     })
 }
 
+/// Takes the log away along with what it belongs to.
+pub fn forget(path: &Path) {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            warn!("The log of a deleted test could not be removed: {error}");
+        }
+        _ => {}
+    }
+}
+
 /// Where a run writes while it lasts, so that one which comes to nothing
 /// leaves the log of the measurements still in use.
 fn unfinished(path: &Path) -> PathBuf {

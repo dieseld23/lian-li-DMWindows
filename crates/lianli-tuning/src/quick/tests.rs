@@ -51,6 +51,7 @@ fn full_test(truth: Truth) -> RunRecord {
         include_gpu: false,
         include_pump: false,
         include_card: false,
+        enhanced: false,
         microphone: None,
     };
     match Harness::fans_part(truth, options, &[]).run(4.0 * LIMIT) {

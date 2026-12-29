@@ -3,6 +3,7 @@ import type en from "../en/tuning";
 const messages: typeof en = {
   card: {
     title: "Modos de refrigeración",
+    experimental: "Experimental",
     intro:
       "Mide cómo se enfría este equipo y cuánto ruido hacen sus ventiladores, y luego elige un modo ajustado a él.",
     partLabel: "Parte de la prueba",
@@ -32,7 +33,7 @@ const messages: typeof en = {
     partSoundHint:
       "Se ejecuta sola y sin carga. Cada grupo, la bomba y cada ventilador aceleran despacio y vuelven a frenar mientras la aplicación escucha, solos y por parejas, para que los modos sepan qué hace el ruido y dónde silba o resuena. Mantén la habitación en silencio. Un ruido breve no importa: esa parte se vuelve a escuchar. Puedes detenerla y continuar más tarde.",
     includeCard: "Escuchar también los ventiladores de la tarjeta gráfica",
-    includeCardHint: "La aplicación controla los ventiladores de la tarjeta durante un minuto, con la tarjeta fría y sin carga, y luego se los devuelve. Si la tarjeta se calienta, los recupera al instante.",
+    includeCardHint: "La aplicación controla los ventiladores de la tarjeta durante unos minutos, con la tarjeta fría y sin carga, y luego se los devuelve. Si la tarjeta se calienta, los recupera al instante.",
     soundGoesOn: "La última prueba de Sonido se detuvo. Esta continúa desde ahí, siempre que el micrófono y su nivel sean los mismos.",
     soundStopped: "{reason}. Las partes terminadas se conservan. Ejecuta de nuevo la prueba de Sonido para continuar.",
     cardStuck: "La tarjeta gráfica no recuperó el control de sus ventiladores. La aplicación sigue intentándolo y los ha puesto a velocidad máxima. Si este mensaje no desaparece, reinicia el PC antes de jugar.",
@@ -42,9 +43,19 @@ const messages: typeof en = {
     partCheck: "Comprobación de ventiladores",
     run: "Ejecutar la prueba: {part}",
   },
+  detail: {
+    label: "Detalle de la prueba de sonido",
+    normal: "Normal",
+    enhanced: "Mejorada",
+    normalHint: "Todo lo que necesitan los modos, con una imagen aproximada del sonido.",
+    enhancedHint:
+      "Además mantiene cada parte a velocidades fijas y escucha durante más tiempo. Obtienes un espectro mucho más nítido, los ventiladores se comparan entre sí con más fiabilidad y el sonido se graba para poder revisarlo. Las grabaciones se quedan en este equipo, y solo se conservan las de las tres últimas pruebas.",
+    adds: "Tu última prueba de Sonido es reciente, así que esta solo le añade la escucha detallada.",
+  },
   confirm: {
+    enhanced: "Esta es la prueba mejorada. El micrófono graba la habitación mientras la aplicación escucha en detalle, y las grabaciones se quedan en este equipo.",
     title: "¿Iniciar la prueba «{part}»?",
-    withCard: "Incluye los ventiladores de la tarjeta gráfica: la aplicación los controla durante cerca de un minuto y luego se los devuelve.",
+    withCard: "Incluye los ventiladores de la tarjeta gráfica: la aplicación los controla durante unos minutos y luego se los devuelve.",
     content:
       "Los ventiladores cambiarán de velocidad muchas veces y la CPU funcionará a plena carga durante buena parte de la prueba. Tarda unos {minutes} minutos. Mantén esta aplicación abierta; puedes minimizarla. Mientras tanto, si esta aplicación controla la bomba, la mantiene a velocidades fijas. Tu configuración guardada de ventiladores y bomba vuelve cuando termina la prueba.",
     contentUnknownLength:
@@ -61,7 +72,7 @@ const messages: typeof en = {
   },
   microphone: {
     intro:
-      "Coloca el micrófono a medio metro de la caja, sin tocarla, y déjalo ahí en todas las pruebas. No se guarda audio, solo cifras de volumen.",
+      "Coloca el micrófono a medio metro de la caja, sin tocarla, y déjalo ahí en todas las pruebas. Solo se guardan cifras de volumen. La prueba de Sonido mejorada también guarda audio, que se queda en este equipo.",
     windowsTitle: "Ajustes de Windows",
     allowed: "Windows permite que esta aplicación use el micrófono",
     notAllowed: "Windows bloquea el micrófono. Permite las aplicaciones de escritorio en Configuración, Privacidad y seguridad, Micrófono",
@@ -141,6 +152,21 @@ const messages: typeof en = {
     speed: "Velocidad que se muestra",
     tip: "{pitch}: {level} dBFS al {percent}%, {rpm} rpm",
     tipEmpty: "Apunta a una imagen para leer un valor.",
+    view: "Qué mostrar",
+    viewSweep: "Todas las velocidades",
+    viewClose: "Escucha detallada",
+    hintClose: "El tono va de izquierda a derecha; cuanto más intenso el color, más fuerte el sonido. El equipo se mantuvo a cada velocidad, así que los tonos son nítidos. Arrastra los extremos del control de tono para ver más de cerca.",
+    filter: "Filtrar el siseo",
+    filterHint: "Quita lo que el micrófono también oyó con el equipo a su velocidad más lenta: su propio siseo, la habitación y los ventiladores lentos.",
+    pitchRange: "Tonos que se muestran",
+    blades: "Líneas discontinuas: el tono de {count} aspas a esta velocidad y sus múltiplos.",
+    recordings: "Abrir las grabaciones",
+    fineness: "Finura de la curva",
+    standard: "Estándar",
+    fine: "Fina",
+    finest: "Más fina",
+    finenessHint: "Distingue tonos separados por unos 3, 1,5 o 0,7 Hz. Se nota al mirar más de cerca.",
+    recordingGone: "Esta grabación ya no está en este equipo, así que se muestra la curva estándar.",
     hz: "{value} Hz",
     khz: "{value} kHz",
   },
@@ -187,6 +213,7 @@ const messages: typeof en = {
     waitsUser: "Esperando a que nadie use la PC durante cinco minutos.",
     waitsPrograms: "Esperando a que otros programas dejen de ocupar la CPU.",
     waitsPause: "Una pausa breve para que la PC se enfríe.",
+    waitsDaemon: "Esperando a que el daemon responda.",
     waitsQuiet: "La PC está tranquila. La próxima prueba empieza en cerca de un minuto.",
     stateWaiting: "programada",
     stateAgain: "se interrumpió, se iniciará una vez más",
@@ -340,6 +367,15 @@ const messages: typeof en = {
     changed: "Lo que cambió la comprobación de seguridad",
   },
   findings: {
+    delete: "Eliminar",
+    deleteLabel: "Eliminar la prueba {part}",
+    deleteTitle: "¿Eliminar la prueba «{part}»?",
+    deleteText: "Sus mediciones y resultados se eliminan y no se pueden recuperar. Los modos de refrigeración se calculan de nuevo con las pruebas que quedan. Los ventiladores conservan la configuración que tienen ahora.",
+    deleteFansCpu: "Los modos de refrigeración necesitan esta prueba o Rápida. Los resultados de Bomba y Juego siguen guardados, pero solo vuelven a contar tras una nueva prueba de Ventiladores y CPU.",
+    deleteSound: "También se eliminan todas las grabaciones de sonido.",
+    clear: "Eliminar todas las pruebas",
+    clearTitle: "¿Eliminar todas las pruebas?",
+    clearText: "Se eliminan todas las mediciones, los resultados y las grabaciones de sonido, así como los modos importados. No se pueden recuperar, y no habrá modos de refrigeración hasta que hagas otra prueba. Los ventiladores conservan la configuración que tienen ahora.",
     test: "Prueba: {part}",
     testOn: "Prueba: {part}, {date}",
     otherTest: "Pruebas anteriores",

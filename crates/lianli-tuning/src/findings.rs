@@ -23,6 +23,8 @@ const PART_LOAD_WORTH_SAYING: f32 = 0.15;
 const LOUDEST_BY_DB: f32 = 2.0;
 const FAN_LOUDER_DB: f32 = 4.0;
 const FAN_TONE_DB: f32 = 12.0;
+/// Fans of a group that all got to full speed turn at least this alike.
+const SAME_SPEED: f32 = 0.85;
 const SAME_ORDER: f32 = 0.03;
 /// Unsure sound measurements are worth a word once they are more than one in
 /// this many.
@@ -251,7 +253,19 @@ fn sound_findings(profile: &CoolingProfile, list: &mut Vec<CoolingFinding>) {
         let Some(owner) = known(&group.device_id) else {
             continue;
         };
-        for (index, fan) in group.fans.iter().enumerate() {
+        // A fan that was slow to follow, or to say so, sounds unlike the
+        // others for no fault of its own.
+        let full: Option<Vec<u16>> = group
+            .fans
+            .iter()
+            .map(|fan| at_full(fan).map(|step| step.rpm))
+            .collect();
+        let alike = full.is_some_and(|rpm| {
+            let slowest = rpm.iter().copied().min().map_or(0.0, f32::from);
+            let fastest = rpm.iter().copied().max().map_or(0.0, f32::from);
+            slowest >= SAME_SPEED * fastest
+        });
+        for (index, fan) in group.fans.iter().enumerate().filter(|_| alike) {
             let number = index + 1;
             let others = || {
                 group
@@ -952,6 +966,17 @@ mod tests {
         assert_eq!(about("soundFanLouder"), [(Some("wireless:01"), Some("3"))]);
         assert_eq!(about("soundFanTone"), [(Some("wireless:01"), Some("3"))]);
         assert_eq!(about("soundUnsure"), []);
+
+        let mut behind = sound;
+        for take in &mut behind.takes {
+            if matches!(take.part, Part::Fan { .. }) {
+                take.rpm[1][0] = 925;
+            }
+        }
+        let profile = crate::profile::build_profile_with_parts(record(), None, Some(&behind));
+        let blamed = |code: &str| profile.findings.iter().any(|finding| finding.code == code);
+        assert!(blamed("soundLoudestGroup"));
+        assert!(!blamed("soundFanLouder") && !blamed("soundFanTone"));
     }
 
     #[test]

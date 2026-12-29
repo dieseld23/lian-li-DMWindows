@@ -6,6 +6,7 @@ mod diagnostic_export;
 mod ipc;
 mod media_preview;
 mod microphone_setup;
+mod recordings;
 mod startup_image_input;
 mod tuning_export;
 mod tuning_load;
@@ -525,6 +526,9 @@ pub fn run() {
             tuning_session::tuning_start,
             tuning_session::tuning_action,
             tuning_session::tuning_cancel,
+            tuning_session::tuning_recordings,
+            tuning_session::tuning_recordings_delete,
+            tuning_session::tuning_look_closer,
             tuning_schedule::tuning_schedule_set,
             tuning_schedule::tuning_schedule_clear,
             tuning_schedule::tuning_schedule_view,
@@ -547,7 +551,10 @@ pub fn run() {
             desktop_appearance::watch(app.handle().clone());
             tray::init(app.handle());
             match app.path().app_local_data_dir() {
-                Ok(directory) => tuning_schedule::restore(directory),
+                Ok(directory) => {
+                    recordings::keep_in(&directory);
+                    tuning_schedule::restore(directory);
+                }
                 Err(error) => tracing::warn!("Planned tests cannot be kept: {error}"),
             }
             #[cfg(windows)]

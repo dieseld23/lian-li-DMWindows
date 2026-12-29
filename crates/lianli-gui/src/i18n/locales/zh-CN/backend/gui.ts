@@ -102,6 +102,8 @@ const messages: typeof en = {
     daemonLost: "守护进程停止响应",
     nothingChosen: "未选择任何测试",
     startFailed: "无法开始校准：{error}",
+    noRecordings: "这台电脑上没有录音",
+    recordingsNotDeleted: "无法删除录音：{error}",
     microphoneDenied: "Windows 不允许应用使用麦克风。请在 Windows 设置的“隐私和安全性”>“麦克风”中允许",
     microphoneFailed: "无法使用麦克风：{error}",
   },

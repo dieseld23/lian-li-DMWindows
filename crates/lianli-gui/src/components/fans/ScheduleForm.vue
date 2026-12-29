@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useMessage } from "naive-ui";
 import MicrophonePicker from "@/components/fans/MicrophonePicker.vue";
+import SoundDetail from "@/components/fans/SoundDetail.vue";
 import { PART_NAME_KEYS } from "@/components/fans/coolingModes";
 import { useDaemonStore } from "@/stores/daemon";
 import { useLanguageStore } from "@/stores/language";
@@ -24,6 +25,7 @@ const t = useTranslate();
 
 const chosen = ref<TuningPart[]>([]);
 const includeCard = ref(false);
+const enhanced = ref(false);
 const when = ref<"away" | "time">("away");
 const at = ref<number | null>(new Date().setHours(1, 0, 0, 0));
 const saving = ref(false);
@@ -78,7 +80,8 @@ async function save() {
       begins_unix: begins.value ? Math.floor(begins.value.getTime() / 1000) : null,
       microphone: tuning.microphone,
       use_microphone: tuning.microphoneAvailable,
-      include_card: includeCard.value && (tuning.view?.card_testable ?? false),
+      include_card: withCard(),
+      enhanced: enhanced.value,
     });
     emit("close");
   } catch (error) {
@@ -88,16 +91,28 @@ async function save() {
   }
 }
 
+function withCard() {
+  return includeCard.value && (tuning.view?.card_testable ?? false);
+}
+async function estimate(part: TuningPart) {
+  const sound = part === "sound";
+  const [card, close] = [sound && withCard(), sound && enhanced.value];
+  const length = await tuning.estimate({
+    part,
+    depth: "quick",
+    use_microphone: sound || (part === "quick" && tuning.microphoneAvailable),
+    include_gpu: false,
+    include_pump: true,
+    include_card: card,
+    enhanced: close,
+  });
+  // A choice made meanwhile asked again.
+  if (!sound || (card === withCard() && close === enhanced.value)) seconds.value[part] = length;
+}
+
+watch([includeCard, enhanced], () => void estimate("sound"));
 onMounted(async () => {
-  for (const part of offered.value) {
-    seconds.value[part] = await tuning.estimate({
-      part,
-      depth: "quick",
-      use_microphone: part === "sound" || (part === "quick" && tuning.microphoneAvailable),
-      include_gpu: false,
-      include_pump: true,
-    });
-  }
+  for (const part of offered.value) await estimate(part);
 });
 </script>
 
@@ -113,6 +128,7 @@ onMounted(async () => {
       </n-checkbox>
     </n-checkbox-group>
     <p v-if="needsFans" class="hint">{{ t("tuning.schedule.needsFans") }}</p>
+    <SoundDetail v-if="chosen.includes('sound')" v-model="enhanced" />
     <n-checkbox v-if="chosen.includes('sound') && tuning.view?.card_testable" v-model:checked="includeCard">
       {{ t("tuning.card.includeCard") }}
     </n-checkbox>

@@ -1,13 +1,15 @@
 //! Readings from a microphone, and the Windows settings that decide what it
-//! hears. Sound is reduced to numbers in here; nothing recorded leaves.
+//! hears. Sound is reduced to numbers in here, and only a close look hands
+//! on what was recorded.
 
-use crate::microphone_setup::{MeterView, MicrophoneSettings};
+use crate::microphone_setup::{Keep, MeterView, MicrophoneSettings};
 use anyhow::{bail, Context, Result};
 use lianli_shared::ui_message::{UiError, UiMessage};
 use lianli_tuning::hearing::{
     loudest_channel, moments, reduce, Heard, Hearing, METER_WINDOW_SECONDS,
 };
 use lianli_tuning::loudness::a_weighted_level_db;
+use lianli_tuning::spectrum::close_look;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -347,7 +349,13 @@ impl Drop for Capture {
 }
 
 /// What was heard, and the moment the recording began.
-pub fn measure(name: Option<&str>, seconds: f32, each_moment: bool) -> Result<(Heard, Instant)> {
+/// `keep` is handed the recording of a close look.
+pub fn measure(
+    name: Option<&str>,
+    seconds: f32,
+    each_moment: bool,
+    keep: Option<Keep>,
+) -> Result<(Heard, Instant)> {
     let _com = Com::enter();
     let capture = Capture::start(&open(name)?)?;
     let (samples, began) = capture.record(seconds)?;
@@ -356,6 +364,10 @@ pub fn measure(name: Option<&str>, seconds: f32, each_moment: bool) -> Result<(H
     };
     if each_moment {
         heard.moments = moments(&samples, SAMPLE_RATE);
+    }
+    if let Some(keep) = keep {
+        heard.close = close_look(&samples, SAMPLE_RATE);
+        keep(&samples, SAMPLE_RATE);
     }
     Ok((heard, began))
 }
@@ -501,7 +513,7 @@ mod tests {
     fn every_input_opens_and_reads_steadily() {
         for name in names() {
             let settings = settings(Some(&name)).unwrap();
-            let heard = measure(Some(&name), 2.0, false)
+            let heard = measure(Some(&name), 2.0, false, None)
                 .map(|(heard, _)| (heard.level_db, heard.spread_db));
             println!(
                 "{settings:?} {heard:?} unfiltered={:?}",

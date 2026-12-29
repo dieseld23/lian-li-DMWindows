@@ -11,6 +11,7 @@ const WAIT_KEYS: Record<Exclude<ScheduleWaitsFor, "time">, MessageKey> = {
   user: "tuning.schedule.waitsUser",
   programs: "tuning.schedule.waitsPrograms",
   pause: "tuning.schedule.waitsPause",
+  daemon: "tuning.schedule.waitsDaemon",
 };
 
 const language = useLanguageStore();

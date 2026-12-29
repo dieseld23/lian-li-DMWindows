@@ -28,6 +28,7 @@ pub fn get_profile(state: &SharedState) -> IpcResponse {
     let run_active = host.running();
     let card_testable = host.card_testable();
     let sound_unfinished = host.sound_unfinished();
+    let sound_addable = host.sound_addable();
     let state = state.lock();
     let active_mode = profile
         .as_ref()
@@ -56,6 +57,7 @@ pub fn get_profile(state: &SharedState) -> IpcResponse {
         .is_some(),
         card_testable,
         sound_unfinished,
+        sound_addable,
     };
     IpcResponse::ok(view)
 }
@@ -99,6 +101,13 @@ pub fn import_answer(state: &SharedState, text: &str) -> IpcResponse {
 
 pub fn drop_imported(state: &SharedState) -> IpcResponse {
     match host(state).drop_imported() {
+        Ok(()) => IpcResponse::ok(serde_json::json!({})),
+        Err(error) => refused(error),
+    }
+}
+
+pub fn forget(state: &SharedState, part: Option<TuningPart>) -> IpcResponse {
+    match host(state).forget(part) {
         Ok(()) => IpcResponse::ok(serde_json::json!({})),
         Err(error) => refused(error),
     }
@@ -223,6 +232,7 @@ mod tests {
                 include_gpu,
                 include_pump: false,
                 include_card: false,
+                enhanced: false,
                 microphone: None,
             };
             let expected = lianli_tuning::plan::estimated_seconds(0, &options, true, false);

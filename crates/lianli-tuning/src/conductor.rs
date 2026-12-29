@@ -599,6 +599,7 @@ impl Listen {
                 seconds: None,
                 series: false,
                 moments: false,
+                close: None,
             },
             asked_at: now,
             retries_left: LISTEN_RETRIES,
@@ -2963,6 +2964,7 @@ mod tests {
             include_gpu,
             include_pump: false,
             include_card: false,
+            enhanced: false,
             microphone: None,
         }
     }
@@ -2972,6 +2974,7 @@ mod tests {
         let options = TuningOptions {
             include_pump,
             include_card: false,
+            enhanced: false,
             ..options(false, false)
         };
         Harness::with_pump(Truth::three_groups(), options, true, false)
@@ -3073,6 +3076,7 @@ mod tests {
         let options = TuningOptions {
             include_pump: true,
             include_card: false,
+            enhanced: false,
             ..options(false, false)
         };
         let mut harness = Harness::with_pump(truth, options, true, false);
@@ -3125,6 +3129,7 @@ mod tests {
         let options = TuningOptions {
             include_pump: true,
             include_card: false,
+            enhanced: false,
             ..options(false, true)
         };
         let mut harness = Harness::with_pump(Truth::three_groups(), options, true, true);
@@ -3283,6 +3288,7 @@ mod tests {
         let options = TuningOptions {
             include_pump: true,
             include_card: false,
+            enhanced: false,
             ..options(false, false)
         };
         let mut harness = Harness::with_pump(Truth::three_groups(), options, false, true);
@@ -3343,6 +3349,7 @@ mod tests {
         let options = TuningOptions {
             include_pump: true,
             include_card: false,
+            enhanced: false,
             ..options(false, false)
         };
         let mut harness = Harness::with_pump(Truth::three_groups(), options, false, true);
@@ -3367,6 +3374,7 @@ mod tests {
         let options = TuningOptions {
             include_pump: true,
             include_card: false,
+            enhanced: false,
             ..options(false, false)
         };
         let mut hot = Harness::with_pump(truth, options, true, false);
@@ -3528,6 +3536,7 @@ mod tests {
         let options = TuningOptions {
             include_pump: true,
             include_card: false,
+            enhanced: false,
             ..part(TuningPart::FansCpu)
         };
         let mut harness = Harness::with_pump(Truth::three_groups(), options, false, true);
@@ -3549,6 +3558,7 @@ mod tests {
         let options = TuningOptions {
             include_pump: true,
             include_card: false,
+            enhanced: false,
             use_microphone: true,
             ..part(TuningPart::FansCpu)
         };
@@ -4396,6 +4406,7 @@ mod tests {
         let options = TuningOptions {
             include_pump,
             include_card: false,
+            enhanced: false,
             ..options(false, false)
         };
         Harness::with_pump(truth, options, false, true)

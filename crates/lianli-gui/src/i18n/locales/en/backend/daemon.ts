@@ -249,6 +249,7 @@ export default {
     gameNeedsFansPart: "Run the Fans and CPU part first, with the same fans connected",
     graphicsUnreadable: "The graphics card's temperature and load cannot be read, so the Game part cannot run",
     runActive: "Wait for the calibration to finish before applying a mode",
+    deleteWhileRunning: "Wait for the test to finish before deleting results",
     noProfile: "Run a calibration first",
     unknownRun: "That calibration is not running",
     abort: {

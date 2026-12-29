@@ -296,6 +296,7 @@ pub fn request_expected(
     params: serde_json::Value,
     expected: Option<&str>,
 ) -> Result<serde_json::Value, crate::command_error::CommandError> {
+    debug!("ipc -> {method}");
     let req: IpcRequest = serde_json::from_value(
         serde_json::json!({ "method": method, "params": params }),
     )
@@ -305,13 +306,24 @@ pub fn request_expected(
             UiMessage::new("gui.ipc.unsupportedRequest").param("error", error),
         )
     })?;
+    send_expected(req, expected)
+}
+
+/// For requests known when the app is built, so that none can be put wrongly.
+pub fn send(request: IpcRequest) -> Result<serde_json::Value, CommandError> {
+    send_expected(request, None)
+}
+
+fn send_expected(
+    req: IpcRequest,
+    expected: Option<&str>,
+) -> Result<serde_json::Value, CommandError> {
     if !req.is_read_only() && crate::service_operations::active() {
         return Err(CommandError::ui(
             "Wait for the service operation to finish before changing daemon settings.",
             UiMessage::new("gui.ipc.serviceBusy"),
         ));
     }
-    debug!("ipc -> {method}");
     match send_raw(req, expected)? {
         IpcResponse::Ok { data } => Ok(data),
         IpcResponse::Error { message, ui } => {

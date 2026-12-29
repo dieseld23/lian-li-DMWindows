@@ -1,6 +1,7 @@
 export default {
   card: {
     title: "Cooling modes",
+    experimental: "Experimental",
     intro: "Measure how this PC cools and how loud its fans are, then pick a mode tuned to it.",
     partLabel: "Part of the test",
     partQuick: "Quick",
@@ -29,7 +30,7 @@ export default {
     partSoundHint:
       "Runs by itself with nothing loaded. Each group, the pump and each fan speeds up slowly and slows down again while the app listens, alone and in pairs, so the modes know what makes the noise and where it whines or resonates. Keep the room quiet. A short noise is no harm: that piece is heard again. You can stop and go on later.",
     includeCard: "Also listen to the graphics card's fans",
-    includeCardHint: "The app sets the card's fans for about a minute while the card is cool and idle, then gives them back. If the card warms up, it gets them back at once.",
+    includeCardHint: "The app sets the card's fans for a few minutes while the card is cool and idle, then gives them back. If the card warms up, it gets them back at once.",
     soundGoesOn: "The last Sound test was stopped. This one goes on from there, as long as the microphone and its level are the same.",
     soundStopped: "{reason}. The finished pieces are kept. Run the Sound test again to go on.",
     cardStuck: "The graphics card did not take control of its fans back. The app keeps trying and has set them to full speed. If this message stays, restart the PC before you play a game.",
@@ -39,9 +40,19 @@ export default {
     partCheck: "Fan check",
     run: "Run the {part} test",
   },
+  detail: {
+    label: "Sound test detail",
+    normal: "Normal",
+    enhanced: "Enhanced",
+    normalHint: "Everything the modes need, with a rough picture of the sound.",
+    enhancedHint:
+      "Also holds each part at steady speeds and listens for longer. You get a much sharper spectrum, single fans are compared more reliably, and the sound is recorded so it can be looked at again. The recordings stay on this PC, and only those of the last three tests are kept.",
+    adds: "Your last Sound test is recent, so this one only adds the close look to it.",
+  },
   confirm: {
+    enhanced: "This is the enhanced test. The microphone records the room while the app listens closely, and the recordings stay on this PC.",
     title: "Start the {part} test?",
-    withCard: "The graphics card's fans are part of it: the app sets them for about a minute, then gives them back.",
+    withCard: "The graphics card's fans are part of it: the app sets them for a few minutes, then gives them back.",
     content:
       "Fans will change speed many times and the CPU will run at full load for much of the test. It takes about {minutes} minutes. Keep this app running; you can minimize it. A pump this app controls is held at set speeds meanwhile. Your saved fan and pump settings return when the test ends.",
     contentUnknownLength:
@@ -58,7 +69,7 @@ export default {
   },
   microphone: {
     intro:
-      "Stand the microphone about half a meter from the case, not touching it, and leave it there for every test. No audio is saved, only loudness figures.",
+      "Stand the microphone about half a meter from the case, not touching it, and leave it there for every test. Only loudness figures are saved. The enhanced Sound test also saves audio, and that stays on this PC.",
     windowsTitle: "Windows settings",
     allowed: "Windows lets this app use the microphone",
     notAllowed: "Windows blocks the microphone. Allow desktop apps under Settings, Privacy & security, Microphone",
@@ -138,6 +149,21 @@ export default {
     speed: "Speed to show",
     tip: "{pitch}: {level} dBFS at {percent}%, {rpm} rpm",
     tipEmpty: "Point at a picture to read a value.",
+    view: "What to show",
+    viewSweep: "Every speed",
+    viewClose: "Close look",
+    hintClose: "Pitch runs from left to right; stronger color is louder. The PC was held at each speed, so pitches are sharp. Drag the ends of the pitch slider to look closer.",
+    filter: "Filter out the hiss",
+    filterHint: "Takes away what the microphone also heard with the PC at its slowest: its own hiss, the room, and the slow fans.",
+    pitchRange: "Pitches to show",
+    blades: "Dashed lines: the pitch of {count} blades at this speed, and its multiples.",
+    recordings: "Open the recordings",
+    fineness: "Fineness of the curve",
+    standard: "Standard",
+    fine: "Fine",
+    finest: "Finest",
+    finenessHint: "Tells pitches apart that are about 3, 1.5 or 0.7 Hz from each other. It shows once you look closer.",
+    recordingGone: "This recording is no longer on this PC, so the standard curve is shown.",
     hz: "{value} Hz",
     khz: "{value} kHz",
   },
@@ -183,6 +209,7 @@ export default {
     waitsUser: "Waiting until nobody has used the PC for five minutes.",
     waitsPrograms: "Waiting until other programs stop keeping the CPU busy.",
     waitsPause: "A short pause for the PC to cool down.",
+    waitsDaemon: "Waiting for the daemon to answer.",
     waitsQuiet: "The PC is quiet. The next test starts in about a minute.",
     stateWaiting: "planned",
     stateAgain: "was cut off, will be started once more",
@@ -334,6 +361,15 @@ export default {
     changed: "What the safety check changed",
   },
   findings: {
+    delete: "Delete",
+    deleteLabel: "Delete the {part} test",
+    deleteTitle: "Delete the {part} test?",
+    deleteText: "Its measurements and findings are deleted and cannot be brought back. The cooling modes are worked out again from the tests that are left. Your fans keep the settings they have now.",
+    deleteFansCpu: "The cooling modes need this test or Quick. Pump and Game results stay saved, but they only count again after a new Fans and CPU test.",
+    deleteSound: "All sound recordings are deleted too.",
+    clear: "Delete all tests",
+    clearTitle: "Delete all tests?",
+    clearText: "Every measurement, finding and sound recording is deleted, and so are imported modes. They cannot be brought back, and there are no cooling modes until you test again. Your fans keep the settings they have now.",
     test: "{part} test",
     testOn: "{part} test, {date}",
     otherTest: "Earlier tests",

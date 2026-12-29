@@ -105,6 +105,8 @@ export default {
     daemonLost: "The daemon stopped answering",
     nothingChosen: "No test was chosen",
     startFailed: "Calibration could not be started: {error}",
+    noRecordings: "There are no recordings on this PC",
+    recordingsNotDeleted: "The recordings could not be deleted: {error}",
     microphoneDenied:
       "Windows does not let apps use the microphone. Allow it in Windows Settings under Privacy & security, Microphone",
     microphoneFailed: "The microphone could not be used: {error}",

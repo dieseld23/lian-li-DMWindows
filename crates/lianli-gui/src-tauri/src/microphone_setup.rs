@@ -7,6 +7,9 @@ use lianli_shared::ui_message::{ui_message_of, UiMessage};
 use lianli_tuning::hearing::HearingView;
 use serde::Serialize;
 
+/// Is handed the samples of a recording and how many there are in a second.
+pub type Keep<'a> = &'a mut dyn FnMut(&[f32], u32);
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MicrophoneSettings {
     pub name: String,

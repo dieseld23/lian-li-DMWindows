@@ -27,7 +27,7 @@ use std::collections::VecDeque;
 mod gather;
 mod whole;
 
-pub use whole::{whole_seconds, Piece, Playback, PlayedTake, WholePlan, WholeRun};
+pub use whole::{whole_seconds, Held, Piece, Playback, PlayedTake, WholePlan, WholeRun};
 
 const SLOTS: usize = 4;
 /// A slow speed counts as heard once it stands this far over the slowest.
@@ -110,6 +110,28 @@ pub struct Take {
     pub missed: bool,
 }
 
+/// One steady speed, listened to closely.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeldTake {
+    pub part: Part,
+    pub rpm: Vec<Vec<u16>>,
+    /// Of the graphics card's fans where those are the part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pump_rpm: Option<u16>,
+    pub level_db: f32,
+    pub reference_db: f32,
+    pub close_db: Vec<i16>,
+    #[serde(default)]
+    pub tones: Vec<Tone>,
+    #[serde(default)]
+    pub unsure: bool,
+    /// What it runs at was reported after it was told to, and had changed.
+    pub reached: bool,
+    /// What the app keeps the recording under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording: Option<String>,
+}
+
 /// Everything a Sound part heard.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SoundRecord {
@@ -122,6 +144,15 @@ pub struct SoundRecord {
     pub ramps: Vec<RampTake>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub played: Vec<PlayedTake>,
+    /// The close look at steady speeds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<HeldTake>,
+    /// When a close look at a part that was finished before was begun.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_unix: Option<u64>,
+    /// When it was finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_unix: Option<u64>,
     /// What was finished, for a part that is stopped and gone on with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub done: Vec<Piece>,
@@ -787,6 +818,7 @@ impl SoundRun {
                 seconds: Some(SOUND_LISTEN_SECONDS),
                 series: false,
                 moments: false,
+                close: None,
             },
             asked_at: now,
             retries_left: LISTEN_RETRIES,

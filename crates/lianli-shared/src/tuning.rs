@@ -111,6 +111,10 @@ pub struct TuningOptions {
     /// then sets for about a minute.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_card: bool,
+    /// The Sound part also holds steady speeds for a close look at what each
+    /// part of the PC sounds like.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enhanced: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub microphone: Option<MicrophoneSetup>,
 }
@@ -215,6 +219,10 @@ pub struct ListenRequest {
     /// speeds change.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub moments: bool,
+    /// Also report a fine spectrum, and keep the recording on this PC under
+    /// this name: its test, a slash, and what it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close: Option<String>,
 }
 
 /// What a microphone heard of the fans, in decibels below the loudest it can
@@ -257,6 +265,10 @@ pub struct LoudnessReport {
     pub began_ago_s: Option<f32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moments: Vec<SoundMoment>,
+    /// [`CLOSE_POINTS`] levels over the pitches of a picture, in tenths of a
+    /// decibel, where a close look was asked for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub close_db: Vec<i16>,
 }
 
 /// One second of sound.
@@ -275,6 +287,7 @@ pub struct SoundMoment {
 
 pub const PICTURE_FROM_HZ: f32 = 40.0;
 pub const PICTURE_TO_HZ: f32 = 16_000.0;
+pub const CLOSE_POINTS: usize = 480;
 
 /// What one part of the PC sounded like on its way through its speeds, for
 /// the app to draw.
@@ -308,6 +321,35 @@ pub struct SoundPictures {
     pub from_hz: f32,
     pub to_hz: f32,
     pub pictures: Vec<SoundPicture>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub close: Vec<ClosePicture>,
+    /// The PC at its slowest, as closely.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub close_quiet_db: Vec<i16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_recording: Option<String>,
+}
+
+/// One part of the PC held at steady speeds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClosePicture {
+    pub of: PictureOf,
+    /// How often per turn its loudest pitch comes, which is the number of
+    /// blades on a fan. Missing where no pitch follows its speed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blades: Option<u8>,
+    pub rows: Vec<CloseRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CloseRow {
+    pub percent: u8,
+    pub rpm: u16,
+    pub level_db: f32,
+    /// In tenths of a decibel.
+    pub close_db: Vec<i16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recording: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1045,6 +1087,9 @@ pub struct CoolingProfileView {
     /// A Sound part was stopped that can be gone on with.
     #[serde(default)]
     pub sound_unfinished: bool,
+    /// A finished Sound part may still be given its close look.
+    #[serde(default)]
+    pub sound_addable: bool,
 }
 
 #[cfg(test)]

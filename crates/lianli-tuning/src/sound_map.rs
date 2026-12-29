@@ -8,14 +8,16 @@ use crate::sound::{Part, RampTake, SoundRecord, Take};
 use crate::spectrum::TONE_DB;
 use crate::sweep::{interpolate, min_spin_percent, RawSweepStep};
 use lianli_shared::tuning::{
-    GroupSound, PartSound, PartTone, PictureOf, PictureRow, PlayedSound, RampSound, SoundClash,
-    SoundPicture, SoundPictures, SoundProfile, SoundStep, Tone, TuningPhase, PICTURE_FROM_HZ,
-    PICTURE_TO_HZ,
+    ClosePicture, CloseRow, GroupSound, PartSound, PartTone, PictureOf, PictureRow, PlayedSound,
+    RampSound, SoundClash, SoundPicture, SoundPictures, SoundProfile, SoundStep, Tone, TuningPhase,
+    PICTURE_FROM_HZ, PICTURE_TO_HZ,
 };
 
 /// How closely a pitch must keep to a part's speed to be that part's.
 const SAME_ORDER: f32 = 0.015;
 const SAME_PITCH: f32 = 0.015;
+/// A pitch stands out this much further in a spectrum four times as fine.
+const CLOSE_LIFTS_DB: f32 = 6.0;
 /// Nobody notices less than this over the PC at its slowest.
 const HEARD_DB: f32 = 1.0;
 const QUIET_FANS_PERCENT: u8 = 35;
@@ -273,6 +275,52 @@ fn at_its_slowest(slowest_rpm: f32, takes: &[(f32, f64, f32)]) -> Option<f64> {
         .map(|(_, factor)| factor)
 }
 
+/// Full speed held still says more about a fan than a moment of it on its
+/// way through all speeds.
+fn hold_to_close_look(record: &SoundRecord, group: usize, fan: usize, sound: &mut PartSound) {
+    let held = record.held.iter().find_map(|take| match take.part {
+        Part::Fan {
+            group: of,
+            fan: who,
+            percent,
+        } if (of, who) == (group, fan) && take.reached => {
+            let rpm = *take.rpm.get(group)?.get(fan)?;
+            Some((percent, rpm, take))
+        }
+        _ => None,
+    });
+    let Some((percent, rpm, take)) = held.filter(|(_, rpm, _)| *rpm > 0) else {
+        return;
+    };
+    let added_db = (take.level_db - take.reference_db).max(0.0);
+    sound.steps.retain(|step| step.percent != percent);
+    sound.steps.push(SoundStep {
+        percent,
+        rpm,
+        added_db,
+        unsure: take.unsure,
+    });
+    sound.steps.sort_by_key(|step| step.percent);
+    let quiet = record.held.iter().find(|take| take.part == Part::Reference);
+    let always = quiet.map_or(&[][..], |take| &take.tones);
+    sound.tones = take
+        .tones
+        .iter()
+        .filter(|tone| {
+            !always
+                .iter()
+                .any(|other| (tone.hz / other.hz - 1.0).abs() < SAME_PITCH)
+        })
+        .map(|tone| PartTone {
+            hz: tone.hz,
+            per_turn: tone.hz * 60.0 / f32::from(rpm),
+            prominence_db: tone.prominence_db - CLOSE_LIFTS_DB,
+        })
+        .filter(|tone| tone.prominence_db >= TONE_DB)
+        .take(PART_TONES)
+        .collect();
+}
+
 pub fn sound_profile(record: &SoundRecord) -> SoundProfile {
     let groups = (0..record.groups.len()).map(|group| {
         let known = &record.groups[group];
@@ -304,7 +352,9 @@ pub fn sound_profile(record: &SoundRecord) -> SoundProfile {
                 })
                 .collect();
             takes.sort_by_key(|(percent, _, _)| *percent);
-            part_sound(record, &takes)
+            let mut sound = part_sound(record, &takes);
+            hold_to_close_look(record, group, wanted, &mut sound);
+            sound
         };
         GroupSound {
             device_id: known.device_id.clone(),
@@ -331,7 +381,7 @@ pub fn sound_profile(record: &SoundRecord) -> SoundProfile {
         .collect();
     let card_heard = card.len();
     SoundProfile {
-        created_unix: record.created_unix,
+        created_unix: record.ended(),
         groups: groups.collect(),
         pump: (!pump.is_empty()).then(|| part_sound(record, &pump)),
         card: (!card.is_empty()).then(|| part_sound(record, &card)),
@@ -517,50 +567,144 @@ fn played(record: &SoundRecord) -> Vec<PlayedSound> {
         .collect()
 }
 
+/// What a part is called in a picture, its speed setting, and what it
+/// turned at. `None` where there is nothing to draw of it.
+fn drawn(
+    record: &SoundRecord,
+    part: Part,
+    rpm: &[Vec<u16>],
+    pump_rpm: Option<u16>,
+) -> Option<(PictureOf, u8, u16)> {
+    let id = |group: usize| {
+        let known = record.groups.get(group)?;
+        Some(known.device_id.clone())
+    };
+    let of = |group: usize| rpm.get(group).map_or(0.0, |rpm| mean(rpm));
+    let all = rpm.concat();
+    let pump = f32::from(pump_rpm.unwrap_or(0));
+    let (part, percent, rpm) = match part {
+        Part::Everything { percent } => (PictureOf::Everything, percent, mean(&all)),
+        Part::FansAndPump { percent } => (PictureOf::FansAndPump, percent, mean(&all)),
+        Part::Group { group, percent } => {
+            let device_id = id(group)?;
+            (PictureOf::Group { device_id }, percent, of(group))
+        }
+        Part::Fan {
+            group,
+            fan,
+            percent,
+        } => {
+            let device_id = id(group)?;
+            let rpm = rpm.get(group).and_then(|rpm| rpm.get(fan));
+            let rpm = f32::from(rpm.copied().unwrap_or(0));
+            (PictureOf::Fan { device_id, fan }, percent, rpm)
+        }
+        Part::Pump { percent } => (PictureOf::Pump, percent, pump),
+        Part::Card { percent } => (PictureOf::Card, percent, pump),
+        Part::Reference | Part::Pair { .. } => return None,
+    };
+    Some((part, percent, rpm.round() as u16))
+}
+
+const BLADES: std::ops::RangeInclusive<u8> = 3..=15;
+/// A pitch this close to where the blades would be is theirs.
+const BLADE_PITCH: f32 = 0.015;
+
+/// How often per turn a pitch comes at most of the speeds. Of several, the
+/// one that stands out most.
+fn blades(held: &[(f32, &[Tone])]) -> Option<u8> {
+    if held.len() < 3 {
+        return None;
+    }
+    let prominence = |blades: u8| {
+        let found: Vec<f32> = held
+            .iter()
+            .filter_map(|(rpm, tones)| {
+                let hz = rpm / 60.0 * f32::from(blades);
+                let near = |tone: &&Tone| (tone.hz / hz - 1.0).abs() < BLADE_PITCH;
+                tones
+                    .iter()
+                    .filter(near)
+                    .map(|tone| tone.prominence_db)
+                    .reduce(f32::max)
+            })
+            .collect();
+        (3 * found.len() >= 2 * held.len()).then(|| found.iter().sum::<f32>())
+    };
+    BLADES
+        .filter_map(|blades| Some((blades, prominence(blades)?)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(blades, _)| blades)
+}
+
+/// The speeds a part reached, each with the pitches that stood out.
+type Reached<'a> = Vec<(f32, &'a [Tone])>;
+
+fn close_pictures(record: &SoundRecord) -> Vec<ClosePicture> {
+    let mut found: Vec<(ClosePicture, Reached)> = Vec::new();
+    for take in record.held.iter().filter(|take| !take.close_db.is_empty()) {
+        let Some((of, percent, rpm)) = drawn(record, take.part, &take.rpm, take.pump_rpm) else {
+            continue;
+        };
+        let row = CloseRow {
+            percent,
+            rpm,
+            level_db: take.level_db,
+            close_db: take.close_db.clone(),
+            recording: take.recording.clone(),
+        };
+        let at = found.iter().position(|(picture, _)| picture.of == of);
+        let at = at.unwrap_or_else(|| {
+            let picture = ClosePicture {
+                of,
+                blades: None,
+                rows: Vec::new(),
+            };
+            found.push((picture, Vec::new()));
+            found.len() - 1
+        });
+        found[at].0.rows.push(row);
+        if take.reached {
+            found[at].1.push((f32::from(rpm), &take.tones));
+        }
+    }
+    // Fans are alike within a group, and one speed of a single fan does not
+    // tell.
+    let mut pictures: Vec<ClosePicture> = Vec::new();
+    for (mut picture, held) in found {
+        picture.rows.sort_by_key(|row| row.percent);
+        picture.blades = match &picture.of {
+            PictureOf::Everything | PictureOf::FansAndPump => None,
+            PictureOf::Fan { device_id, .. } => {
+                let group = PictureOf::Group {
+                    device_id: device_id.clone(),
+                };
+                let known = pictures.iter().find(|known| known.of == group);
+                known.and_then(|known| known.blades)
+            }
+            _ => blades(&held),
+        };
+        pictures.push(picture);
+    }
+    pictures
+}
+
 /// What each part sounded like, for drawing. Empty for a record from before
 /// that was kept.
 pub fn pictures(record: &SoundRecord) -> SoundPictures {
-    let id = |group: usize| {
-        record
-            .groups
-            .get(group)
-            .map(|known| known.device_id.clone())
-    };
     let mut pictures: Vec<SoundPicture> = Vec::new();
     for take in record
         .takes
         .iter()
         .filter(|take| !take.spectrum_db.is_empty())
     {
-        let of = |group: usize| take.rpm.get(group).map_or(0.0, |rpm| mean(rpm));
-        let all = take.rpm.concat();
-        let pump = f32::from(take.pump_rpm.unwrap_or(0));
-        let (part, percent, rpm) = match take.part {
-            Part::Everything { percent } => (Some(PictureOf::Everything), percent, mean(&all)),
-            Part::FansAndPump { percent } => (Some(PictureOf::FansAndPump), percent, mean(&all)),
-            Part::Group { group, percent } => {
-                let part = id(group).map(|device_id| PictureOf::Group { device_id });
-                (part, percent, of(group))
-            }
-            Part::Fan {
-                group,
-                fan,
-                percent,
-            } => {
-                let part = id(group).map(|device_id| PictureOf::Fan { device_id, fan });
-                let rpm = take.rpm.get(group).and_then(|rpm| rpm.get(fan));
-                (part, percent, f32::from(rpm.copied().unwrap_or(0)))
-            }
-            Part::Pump { percent } => (Some(PictureOf::Pump), percent, pump),
-            Part::Card { percent } => (Some(PictureOf::Card), percent, pump),
-            Part::Reference | Part::Pair { .. } => continue,
-        };
-        let Some(part) = part.filter(|_| !take.missed) else {
+        let found = drawn(record, take.part, &take.rpm, take.pump_rpm);
+        let Some((part, percent, rpm)) = found.filter(|_| !take.missed) else {
             continue;
         };
         let row = PictureRow {
             percent,
-            rpm: rpm.round() as u16,
+            rpm,
             level_db: take.level_db,
             spectrum_db: take.spectrum_db.clone(),
         };
@@ -575,10 +719,14 @@ pub fn pictures(record: &SoundRecord) -> SoundPictures {
     for picture in &mut pictures {
         picture.rows.sort_by_key(|row| row.percent);
     }
+    let quiet = record.held.iter().find(|take| take.part == Part::Reference);
     SoundPictures {
         from_hz: PICTURE_FROM_HZ,
         to_hz: PICTURE_TO_HZ,
         pictures,
+        close: close_pictures(record),
+        close_quiet_db: quiet.map(|take| take.close_db.clone()).unwrap_or_default(),
+        quiet_recording: quiet.and_then(|take| take.recording.clone()),
     }
 }
 

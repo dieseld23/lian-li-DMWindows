@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, h, ref, watch } from "vue";
+import { useDialog, useMessage } from "naive-ui";
+import { Trash2 } from "lucide-vue-next";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
 import ImportNotes from "@/components/fans/ImportNotes.vue";
 import SoundResults from "@/components/fans/SoundResults.vue";
 import { MODES, MODE_KEYS, PART_NAME_KEYS } from "@/components/fans/coolingModes";
 import { SENSORS, useTuningText } from "@/components/fans/tuningText";
+import { useDaemonStore } from "@/stores/daemon";
 import { useLanguageStore } from "@/stores/language";
 import { useTuningStore } from "@/stores/tuning";
 import { useTranslate, type MessageKey } from "@/i18n";
@@ -15,6 +18,9 @@ type Tab = "findings" | "expected" | "sound";
 const props = defineProps<{ profile: CoolingProfile }>();
 const show = defineModel<boolean>("show", { required: true });
 
+const daemon = useDaemonStore();
+const dialog = useDialog();
+const message = useMessage();
 const language = useLanguageStore();
 const tuning = useTuningStore();
 const { sensorLabel, localized } = useTuningText();
@@ -133,6 +139,25 @@ function sectionTitle(section: Section) {
   return t("tuning.findings.testOn", { part, date });
 }
 
+const canDelete = computed(() => daemon.canWrite && !tuning.running && !tuning.busy);
+/** What goes with a test beyond its own findings. */
+const LOSES_KEYS: Partial<Record<TuningPart, MessageKey>> = {
+  fans_cpu: "tuning.findings.deleteFansCpu",
+  sound: "tuning.findings.deleteSound",
+};
+function confirmDelete(part: TuningPart | null) {
+  const more = part ? LOSES_KEYS[part] : undefined;
+  dialog.warning({
+    title: part ? t("tuning.findings.deleteTitle", { part: t(PART_NAME_KEYS[part]) }) : t("tuning.findings.clearTitle"),
+    content: () => [h("p", t(part ? "tuning.findings.deleteText" : "tuning.findings.clearText")), more ? h("p", t(more)) : null],
+    positiveText: t(part ? "tuning.findings.delete" : "tuning.findings.clear"),
+    negativeText: t("common.cancel"),
+    onPositiveClick: () => {
+      tuning.forget(part).catch((error) => message.error(String(error)));
+    },
+  });
+}
+
 function findingText(finding: CoolingFinding) {
   return localized(finding.message, finding.ui, finding.device_id);
 }
@@ -151,7 +176,20 @@ function findingText(finding: CoolingFinding) {
 
       <template v-if="tab === 'findings'">
         <section v-for="section in sections" :key="section.part ?? 'other'" class="test">
-          <h3>{{ sectionTitle(section) }}</h3>
+          <div class="heading">
+            <h3>{{ sectionTitle(section) }}</h3>
+            <n-button
+              v-if="section.part && section.begun"
+              size="tiny"
+              quaternary
+              :disabled="!canDelete"
+              :aria-label="t('tuning.findings.deleteLabel', { part: t(PART_NAME_KEYS[section.part]) })"
+              @click="confirmDelete(section.part)"
+            >
+              <template #icon><Trash2 :size="12" /></template>
+              {{ t("tuning.findings.delete") }}
+            </n-button>
+          </div>
           <ul v-if="section.findings.length" class="list">
             <li v-for="(finding, index) in section.findings" :key="index">{{ findingText(finding) }}</li>
           </ul>
@@ -168,6 +206,9 @@ function findingText(finding: CoolingFinding) {
           <summary>{{ t("tuning.import.changed") }}</summary>
           <ImportNotes :notes="imported.notes" />
         </details>
+        <n-button v-if="sections.length" size="small" round :disabled="!canDelete" @click="confirmDelete(null)">
+          {{ t("tuning.findings.clear") }}
+        </n-button>
       </template>
 
       <template v-else-if="tab === 'expected'">
@@ -224,6 +265,12 @@ function findingText(finding: CoolingFinding) {
 .test {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
+}
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 .test .muted {

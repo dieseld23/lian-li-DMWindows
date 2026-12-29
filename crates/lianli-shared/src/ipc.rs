@@ -385,6 +385,12 @@ pub enum IpcRequest {
     },
     /// Go back to the modes the app worked out itself.
     DropImportedModes,
+    /// Delete what one part of the test measured, or everything where no part
+    /// is named.
+    ForgetTuning {
+        #[serde(default)]
+        part: Option<crate::tuning::TuningPart>,
+    },
     /// Begin a cooling calibration. Returns `{ "run_id": n }`.
     StartTuning {
         options: crate::tuning::TuningOptions,
@@ -503,6 +509,7 @@ impl IpcRequest {
             | Self::SetPcDescription { .. }
             | Self::ImportCoolingAnswer { .. }
             | Self::DropImportedModes
+            | Self::ForgetTuning { .. }
             | Self::StartTuning { .. }
             | Self::TuningClientUpdate { .. }
             | Self::CancelTuning { .. }
@@ -1048,6 +1055,7 @@ mod tuning_tests {
                 false,
             ),
             (IpcRequest::DropImportedModes, false),
+            (IpcRequest::ForgetTuning { part: None }, false),
             (
                 IpcRequest::SetPcDescription {
                     description: Default::default(),
@@ -1079,6 +1087,7 @@ mod tuning_tests {
                         include_gpu: true,
                         include_pump: false,
                         include_card: false,
+                        enhanced: false,
                         microphone: None,
                     },
                 },
@@ -1093,6 +1102,7 @@ mod tuning_tests {
                         include_gpu: false,
                         include_pump: false,
                         include_card: false,
+                        enhanced: false,
                         microphone: None,
                     },
                 },

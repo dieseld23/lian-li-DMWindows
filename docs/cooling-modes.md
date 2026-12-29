@@ -1,5 +1,8 @@
 # Cooling modes
 
+This feature is experimental: the tests, planning them and the suggested modes
+may still change, and results can be off on some PCs.
+
 Cooling modes are fan settings measured for your PC instead of drawn by hand.
 A test learns how well each fan group cools and how loud it is at several
 loads. The app then offers modes on the **Fans** page:
@@ -117,7 +120,8 @@ at full, middle and minimum speed under full load, at full and minimum speed
 under medium load, and at idle. It takes about 50 minutes.
 
 **Sound** runs by itself with nothing loaded, and needs a microphone. It takes
-about 25 minutes with three fan groups. It needs no other part, but noise alone
+about 25 minutes with three fan groups, or about an hour as the **Enhanced**
+test described below. It needs no other part, but noise alone
 makes no modes: run Fans and CPU or Quick as well, before or after.
 
 1. It listens to the PC with everything at its slowest. That is the reference.
@@ -148,7 +152,7 @@ makes no modes: run Fans and CPU or Quick as well, before or after.
   Quiet and Balanced keep such a pair at slightly different speeds.
 - **The graphics card's fans** can be listened to as well. This is off unless
   you tick it, and is offered for a PC with one NVIDIA card on Windows. The app
-  sets the card's fans for about a minute, never slower than the driver allows,
+  sets the card's fans for about a minute, or about four in the enhanced test, never slower than the driver allows,
   and only while the card is under 60 °C and idle. It then gives them back and
   checks that the card took them. If it did not, the test ends, the app keeps
   trying with the fans at full speed, and it says so. If that message stays,
@@ -158,7 +162,28 @@ makes no modes: run Fans and CPU or Quick as well, before or after.
 part sounded like on its way through its speeds: pitch across, speed upwards,
 louder is stronger. A slanted line is a hum that follows the fan, an upright
 line has nothing to do with its speed, and a single bright spot is a
-resonance. Click a speed to see its spectrum as a curve.
+resonance. Click a speed to see its spectrum as a curve, and drag the ends of
+the pitch slider to look closer.
+
+**Normal or Enhanced.** Normal is all the modes need. Enhanced then also holds
+all fans, each group, the pump, the card's fans if you ticked them, and each
+fan by itself at steady speeds and listens to each for 20 seconds. Nothing
+changes speed meanwhile, so pitches are sharp instead of smeared. If a Normal
+test finished within the last week, with the same fans and microphone, only
+this part is added to it.
+
+- **Close look** shows those speeds. **Filter out the hiss** takes away what
+  the microphone also heard with the PC at its slowest. Dashed lines mark the
+  pitch of the fan blades and its multiples, so a pitch from something else
+  stands out.
+- **Fine** and **Finest** work the curve out again from the recording, for the
+  pitches in view. The finest tells pitches about 0.7 Hz apart, which is
+  two nine-blade fans that turn 5 rpm apart.
+- Single fans are compared at a speed they were held at. Without that, they are
+  compared only if all of them got to the same speed.
+- The recordings are kept on this PC, in the app's own data folder, so anything
+  said in the room meanwhile is on them. Those of the last three tests stay.
+  **Open the recordings** shows them.
 
 It stops at once if the microphone hears no difference between slow and fast
 fans, and it puts fans at full speed if anything gets warm. Its results replace
@@ -199,6 +224,14 @@ needs someone to start the game, so it is not offered.
 - The card shows how each test went when you are back, and **Findings** lists
   what each one found, with its date.
 
+## Deleting results
+
+**Findings** has a **Delete** button at each test and one for all of them. A
+deleted test cannot be brought back. The modes are worked out again from what is
+left, and there are none without Fans and CPU or Quick. Deleting the Sound test
+deletes the recordings too, and deleting everything also removes an imported
+answer. The fans keep the settings they have at that moment.
+
 ## Listening with a microphone
 
 On Windows the app can listen. It measures how loud the PC is and finds tones
@@ -217,7 +250,8 @@ add it up for every fan speed that was held in the other parts.
 - Once you start testing, leave the level and any microphone boost alone.
 - Keep it about half a meter from the case, not resting on it, and in the same
   place for every part. Keep the room quiet.
-- Only loudness and tone figures are kept. No audio is saved or sent anywhere.
+- Only loudness and tone figures are kept, except in the enhanced Sound test,
+  which also saves what it recorded. No audio is sent anywhere or exported.
 - If the room is too noisy, the app says so. Measurements it is not sure of are
   marked, and loudness it could not measure is estimated from fan speed.
 

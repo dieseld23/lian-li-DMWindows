@@ -208,6 +208,7 @@ impl Harness {
             include_gpu: false,
             include_pump: true,
             include_card: false,
+            enhanced: false,
             microphone: None,
         };
         let (infos, available) = Self::hardware(&truth, has_liquid, true, true, &[]);

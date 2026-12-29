@@ -791,9 +791,11 @@ export interface TuningOptions {
   include_pump: boolean;
   /** Also listen to the graphics card's own fans. */
   include_card?: boolean;
+  /** The Sound part also holds steady speeds for a close look. */
+  enhanced?: boolean;
 }
 
-export type ScheduleWaitsFor = "time" | "user" | "programs" | "pause";
+export type ScheduleWaitsFor = "time" | "user" | "programs" | "pause" | "daemon";
 export interface ScheduledTest {
   part: TuningPart;
   state: "waiting" | "running" | "finished" | "failed" | "busy" | "stopped" | "missed" | "cut_off";
@@ -815,6 +817,7 @@ export interface TuningSchedulePlan {
   microphone: string | null;
   use_microphone: boolean;
   include_card: boolean;
+  enhanced: boolean;
 }
 
 /** Which part of the PC a test is on. */
@@ -918,10 +921,20 @@ export interface SoundPicture {
     | { kind: "fan"; device_id: string; fan: number };
   rows: PictureRow[];
 }
+/** A part held at steady speeds. Levels are in tenths of a decibel. */
+export interface ClosePicture {
+  of: SoundPicture["of"];
+  /** How often per turn its loudest pitch comes: the blades of a fan. */
+  blades?: number | null;
+  rows: { percent: number; rpm: number; level_db: number; close_db: number[]; recording?: string | null }[];
+}
 export interface SoundPictures {
   from_hz: number;
   to_hz: number;
   pictures: SoundPicture[];
+  close?: ClosePicture[];
+  close_quiet_db?: number[];
+  quiet_recording?: string | null;
 }
 
 export interface CoolingFinding {
@@ -1053,4 +1066,6 @@ export interface CoolingProfileView {
   card_testable?: boolean;
   /** A Sound part was stopped that can be gone on with. */
   sound_unfinished?: boolean;
+  /** A finished Sound part may still be given its close look. */
+  sound_addable?: boolean;
 }

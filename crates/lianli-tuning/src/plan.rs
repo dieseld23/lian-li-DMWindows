@@ -270,6 +270,7 @@ mod tests {
             include_gpu: false,
             include_pump: false,
             include_card: false,
+            enhanced: false,
             microphone: None,
         };
         let thorough = TuningOptions {
@@ -279,6 +280,7 @@ mod tests {
             include_gpu: true,
             include_pump: false,
             include_card: false,
+            enhanced: false,
             microphone: None,
         };
         let estimated_seconds = |groups, options: &TuningOptions, long| {
@@ -304,6 +306,7 @@ mod tests {
         let with_pump = TuningOptions {
             include_pump: true,
             include_card: false,
+            enhanced: false,
             ..quick
         };
         assert_eq!(
@@ -320,6 +323,7 @@ mod tests {
             include_gpu: true,
             include_pump: false,
             include_card: false,
+            enhanced: false,
             microphone: None,
         }
     }

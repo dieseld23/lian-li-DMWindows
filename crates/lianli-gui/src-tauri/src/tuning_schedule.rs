@@ -7,12 +7,12 @@
 use crate::away::{cpu_times, unused_seconds, Awake};
 use crate::command_error::CommandError;
 use crate::tuning_session;
+use lianli_shared::ipc::IpcRequest;
 use lianli_shared::tuning::{
     TuningAction, TuningDepth, TuningOptions, TuningPart, TuningPrompt, TuningState, TuningStatus,
 };
 use lianli_shared::ui_message::UiMessage;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,6 +57,8 @@ pub struct Plan {
     pub use_microphone: bool,
     #[serde(default)]
     pub include_card: bool,
+    #[serde(default)]
+    pub enhanced: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -88,6 +90,8 @@ pub enum WaitsFor {
     /// Something keeps the CPU busy, or another calibration runs.
     Programs,
     Pause,
+    /// It does not answer, or does not know these tests.
+    Daemon,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -225,11 +229,12 @@ impl Schedule {
         self.waits_for = None;
     }
 
-    fn quiet(seen: &Seen) -> Option<WaitsFor> {
-        let calibrating = seen
-            .status
-            .as_ref()
-            .is_none_or(|status| status.state == TuningState::Running);
+    /// What keeps the next part from starting, if anything does.
+    fn hindrance(seen: &Seen) -> Option<WaitsFor> {
+        let Some(status) = &seen.status else {
+            return Some(WaitsFor::Daemon);
+        };
+        let calibrating = status.state == TuningState::Running;
         if seen.unused_s.is_some_and(|unused| unused < UNUSED_SECONDS) {
             return Some(WaitsFor::User);
         }
@@ -254,10 +259,14 @@ impl Schedule {
             return Step::Nothing;
         }
         if seen.now - self.not_before.max(self.made_at) > GIVE_UP_SECONDS {
-            self.end_rest(&Outcome::Busy);
+            let outcome = match self.waits_for {
+                Some(WaitsFor::Daemon) => daemon_lost(),
+                _ => Outcome::Busy,
+            };
+            self.end_rest(&outcome);
             return Step::Nothing;
         }
-        if let Some(waits_for) = Self::quiet(seen) {
+        if let Some(waits_for) = Self::hindrance(seen) {
             self.quiet_since = None;
             self.waits_for = Some(waits_for);
             return Step::Nothing;
@@ -299,11 +308,7 @@ impl Schedule {
         let ours = |status: &&TuningStatus| status.run_id == Some(running.run_id);
         let Some(status) = seen.status.as_ref().filter(ours) else {
             if seen.now - running.last_heard > SILENT_SECONDS {
-                let lost = Outcome::Failed {
-                    error: "The daemon stopped answering".into(),
-                    ui: Some(UiMessage::new("gui.tuning.daemonLost")),
-                };
-                self.finish(running, lost, seen.now);
+                self.finish(running, daemon_lost(), seen.now);
             } else {
                 self.running = Some(running);
             }
@@ -372,6 +377,7 @@ impl Schedule {
             include_gpu: false,
             include_pump: true,
             include_card: part == TuningPart::Sound && self.plan.include_card,
+            enhanced: part == TuningPart::Sound && self.plan.enhanced,
             microphone: None,
         }
     }
@@ -383,6 +389,13 @@ impl Schedule {
             waits_for: self.waits_for,
             over: self.over(),
         }
+    }
+}
+
+fn daemon_lost() -> Outcome {
+    Outcome::Failed {
+        error: "The daemon stopped answering".into(),
+        ui: Some(UiMessage::new("gui.tuning.daemonLost")),
     }
 }
 
@@ -428,9 +441,9 @@ fn unix_now() -> f64 {
         .map_or(0.0, |since| since.as_secs_f64())
 }
 
-fn read_status() -> Option<TuningStatus> {
-    let data = crate::ipc::request_expected("GetTuningStatus", json!({}), None).ok()?;
-    serde_json::from_value(data).ok()
+fn read_status() -> Result<TuningStatus, String> {
+    let data = crate::ipc::send(IpcRequest::GetTuningStatus).map_err(|error| error.message)?;
+    serde_json::from_value(data).map_err(|error| error.to_string())
 }
 
 fn busy_percent(before: Option<(u64, u64)>, now: Option<(u64, u64)>) -> Option<f32> {
@@ -453,14 +466,20 @@ fn keep(shared: &Arc<Shared>) {
     // The PC has to be awake when the time comes.
     let _awake = Awake::hold();
     let mut times = cpu_times();
+    let mut answers = true;
     while !shared.stop.load(Ordering::Acquire) {
         std::thread::sleep(TICK);
         let now_times = cpu_times();
+        let status = read_status();
+        if let (true, Err(error)) = (answers, &status) {
+            tracing::warn!("The planned tests wait for the daemon: {error}");
+        }
+        answers = status.is_ok();
         let seen = Seen {
             now: unix_now(),
             unused_s: unused_seconds(),
             cpu_percent: busy_percent(times, now_times),
-            status: read_status(),
+            status: status.ok(),
         };
         times = now_times;
         let (step, options, microphone) = {
@@ -726,6 +745,22 @@ mod tests {
         assert_eq!(schedule.step(&asking(late, 60.0)), Step::Cancel);
         schedule.step(&during(late + 5.0, 1, TuningState::Aborted));
         assert_eq!(schedule.entries[0].outcome, Outcome::Busy);
+    }
+
+    #[test]
+    fn a_daemon_that_does_not_answer_is_not_taken_for_a_busy_pc() {
+        let mut schedule = Schedule::new(plan(&[TuningPart::Pump], None), NOW);
+        let silent = |now| Seen {
+            status: None,
+            ..away(now)
+        };
+        assert_eq!(until_step(&mut schedule, NOW, silent).0, Step::Nothing);
+        assert_eq!(schedule.waits_for, Some(WaitsFor::Daemon));
+        let mut never = schedule.clone();
+        never.step(&silent(NOW + GIVE_UP_SECONDS + 10.0));
+        assert_eq!(never.entries[0].outcome, daemon_lost());
+        let (step, _) = until_step(&mut schedule, NOW + 100.0, away);
+        assert_eq!(step, Step::Start(TuningPart::Pump));
     }
 
     #[test]

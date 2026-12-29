@@ -7,9 +7,10 @@ use super::gather::{gather, Try};
 use super::*;
 use crate::glide::{cut, turning, Cut, Glide};
 use crate::limits::{
-    CARD_BUSY_PERCENT, CARD_WARM_C, GLIDE_FAN_WAY_S, GLIDE_TOP_S, GLIDE_WAY_S, PIECE_REPEATS,
-    PLAYED_LISTEN_SECONDS, RAMP_FROM_PERCENT, RAMP_LEAD_SECONDS, RAMP_LOUD_DB, RAMP_SECONDS,
-    RAMP_TAIL_SECONDS, RAMP_TO_PERCENT, REFERENCE_LISTEN_SECONDS, SENSOR_LOSS_SECONDS,
+    CARD_BUSY_PERCENT, CARD_WARM_C, GLIDE_FAN_WAY_S, GLIDE_TOP_S, GLIDE_WAY_S, HELD_CARD,
+    HELD_FANS, HELD_LISTEN_SECONDS, HELD_PUMP, PIECE_REPEATS, PLAYED_LISTEN_SECONDS,
+    RAMP_FROM_PERCENT, RAMP_LEAD_SECONDS, RAMP_LOUD_DB, RAMP_SECONDS, RAMP_TAIL_SECONDS,
+    RAMP_TO_PERCENT, REFERENCE_LISTEN_SECONDS, SENSOR_LOSS_SECONDS, SOUND_ADD_SECONDS,
     SOUND_RESUME_SECONDS,
 };
 use crate::sweep::all_spin;
@@ -29,6 +30,24 @@ const TOOK_PART: f32 = 1.3;
 const LINE_MOVED: f32 = 1.15;
 /// A report from before this may still be of what ran last.
 const REPORTS_COUNT_FROM_S: f32 = 2.0;
+
+/// What an enhanced part holds at steady speeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    /// The PC at its slowest, which the others are set against.
+    Quiet,
+    Everything,
+    Group {
+        group: usize,
+    },
+    Pump,
+    Card,
+    Fan {
+        group: usize,
+        fan: usize,
+    },
+}
 
 /// One stretch of the part, complete by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +74,9 @@ pub enum Piece {
     /// The speeds of a mode, by their place in the list of them.
     Played {
         index: usize,
+    },
+    Held {
+        what: Held,
     },
 }
 
@@ -87,8 +109,25 @@ pub struct WholePlan {
     /// The slowest usable speeds a Fans and CPU part found.
     pub minimums: Option<Vec<u8>>,
     pub playbacks: Vec<Playback>,
-    /// A part that was stopped, to go on from.
+    /// A part that was stopped, to go on from, or a finished one that has no
+    /// close look yet.
     pub before: Option<SoundRecord>,
+    /// Also hold steady speeds for a close look.
+    pub enhanced: bool,
+}
+
+/// One part of the PC held at one speed after another.
+#[derive(Debug, Clone)]
+struct Holding {
+    what: Held,
+    percents: Vec<u8>,
+    at: usize,
+    since: f64,
+    /// What was reported before the speed changed.
+    before: Vec<Vec<u16>>,
+    trace: RpmTrace,
+    listening: Option<Listening>,
+    takes: Vec<HeldTake>,
 }
 
 #[derive(Debug, Clone)]
@@ -126,6 +165,7 @@ enum Step {
         listening: Option<Listening>,
     },
     Ramping(Ramp),
+    Holding(Holding),
 }
 
 #[derive(Debug, Clone)]
@@ -176,6 +216,8 @@ pub struct WholeRun {
     vigil: Vigil,
     latest_rpm: Vec<Vec<u16>>,
     latest_pump_rpm: Option<u16>,
+    latest_card_rpm: Option<u16>,
+    begun_unix: u64,
     next_listen_id: u32,
     silent_listens: u8,
     aborted: Option<AbortReason>,
@@ -187,7 +229,13 @@ fn mean(rpm: &[u16]) -> f32 {
 }
 
 /// The most telling first, so that a part that is stopped early has them.
-fn pieces(groups: &[GroupInfo], pump: bool, card: bool, playbacks: usize) -> Vec<Piece> {
+fn pieces(
+    groups: &[GroupInfo],
+    pump: bool,
+    card: bool,
+    playbacks: usize,
+    enhanced: bool,
+) -> Vec<Piece> {
     let count = groups.len();
     let mut pieces = vec![Piece::Everything];
     pieces.extend((0..count).map(|group| Piece::Group { group }));
@@ -210,6 +258,21 @@ fn pieces(groups: &[GroupInfo], pump: bool, card: bool, playbacks: usize) -> Vec
                 .map(|fan| Piece::Fan { group, fan }),
         );
     }
+    if enhanced {
+        let close: Vec<Held> = pieces
+            .iter()
+            .filter_map(|piece| match *piece {
+                Piece::Everything => Some(Held::Everything),
+                Piece::Group { group } => Some(Held::Group { group }),
+                Piece::Pump => Some(Held::Pump),
+                Piece::Card => Some(Held::Card),
+                Piece::Fan { group, fan } => Some(Held::Fan { group, fan }),
+                _ => None,
+            })
+            .collect();
+        let all = std::iter::once(Held::Quiet).chain(close);
+        pieces.extend(all.map(|what| Piece::Held { what }));
+    }
     pieces
 }
 
@@ -220,6 +283,17 @@ fn piece_seconds(piece: Piece) -> u32 {
         Piece::Fan { .. } => around + glide(GLIDE_FAN_WAY_S),
         Piece::Ramp { .. } => 60,
         Piece::Played { .. } => 35,
+        Piece::Held { what } => {
+            let (speeds, settling) = match what {
+                Held::Quiet => (1, 0),
+                Held::Everything | Held::Group { .. } => (HELD_FANS.len(), 12),
+                Held::Pump => (HELD_PUMP.len(), 10),
+                Held::Card => (HELD_CARD.len(), 10),
+                Held::Fan { .. } => (1, 12),
+            };
+            let back = 15 + u32::from(REFERENCE_LISTEN_SECONDS);
+            back + speeds as u32 * (settling + u32::from(HELD_LISTEN_SECONDS) + 1)
+        }
         _ => around + glide(GLIDE_WAY_S),
     }
 }
@@ -230,9 +304,10 @@ pub fn whole_seconds(
     pump: bool,
     card: bool,
     playbacks: usize,
+    enhanced: bool,
     done: &[Piece],
 ) -> u32 {
-    let left = pieces(groups, pump, card, playbacks)
+    let left = pieces(groups, pump, card, playbacks, enhanced)
         .into_iter()
         .filter(|piece| matches!(piece, Piece::Played { .. }) || !done.contains(piece));
     30 + left.map(piece_seconds).sum::<u32>()
@@ -241,7 +316,19 @@ pub fn whole_seconds(
 impl SoundRecord {
     /// Whether a part that was stopped may still be gone on with.
     pub fn may_go_on(&self, now_unix: u64) -> bool {
-        !self.done.is_empty() && now_unix.saturating_sub(self.created_unix) < SOUND_RESUME_SECONDS
+        let from = self.added_unix.unwrap_or(self.created_unix);
+        !self.done.is_empty() && now_unix.saturating_sub(from) < SOUND_RESUME_SECONDS
+    }
+
+    /// Whether a finished part still lacks a close look and may be given one.
+    pub fn may_be_added_to(&self, now_unix: u64) -> bool {
+        let recent = now_unix.saturating_sub(self.ended()) < SOUND_ADD_SECONDS;
+        recent && self.held.is_empty() && !self.done.is_empty()
+    }
+
+    /// When the last of it was heard, as far as that is known.
+    pub fn ended(&self) -> u64 {
+        self.ended_unix.unwrap_or(self.created_unix)
     }
 }
 
@@ -254,6 +341,7 @@ impl WholeRun {
             minimums,
             playbacks,
             before,
+            enhanced,
         } = plan;
         if groups.is_empty() {
             return Err(PreflightError::NoGroups);
@@ -300,9 +388,14 @@ impl WholeRun {
             available.pump.is_some(),
             available.card.is_some(),
             playbacks.len(),
+            enhanced,
         );
+        let adding = |before: &SoundRecord| {
+            enhanced && before.ended_unix.is_some() && before.may_be_added_to(created_unix)
+        };
         let recent = |before: &SoundRecord| {
-            before.may_go_on(created_unix) && before.microphone == microphone
+            let stopped = before.ended_unix.is_none() && before.may_go_on(created_unix);
+            (stopped || adding(before)) && before.microphone == microphone
         };
         let same_fans = |before: &SoundRecord| {
             let fans = |record: &SoundRecord| -> Vec<(String, u8)> {
@@ -330,9 +423,16 @@ impl WholeRun {
             let again = |piece: &Piece| matches!(piece, Piece::Played { .. });
             pieces.retain(|piece| again(piece) || !before.done.contains(piece));
             // It keeps its date, so that one part cannot be drawn out for days.
+            let added_unix = if adding(&before) {
+                Some(created_unix)
+            } else {
+                before.added_unix
+            };
             record = SoundRecord {
                 played: Vec::new(),
                 card_skipped: false,
+                added_unix,
+                ended_unix: None,
                 ..before
             };
             record.done.retain(|piece| !again(piece));
@@ -372,6 +472,8 @@ impl WholeRun {
             vigil: Vigil::default(),
             latest_rpm: vec![Vec::new(); groups.len()],
             latest_pump_rpm: None,
+            latest_card_rpm: None,
+            begun_unix: created_unix,
             next_listen_id: 1,
             silent_listens: 0,
             aborted: None,
@@ -402,6 +504,7 @@ impl WholeRun {
             }
         }
         self.latest_pump_rpm = obs.pump_rpm.or(self.latest_pump_rpm);
+        self.latest_card_rpm = obs.card_rpm.or(self.latest_card_rpm);
         if let Some(celsius) = reading(obs, TempSensor::Gpu) {
             self.card_read = Some((obs.now_s, celsius));
         }
@@ -512,6 +615,7 @@ impl WholeRun {
                 seconds: Some(seconds),
                 series: false,
                 moments,
+                close: None,
             },
             asked_at: now,
             retries_left: LISTEN_RETRIES,
@@ -537,7 +641,7 @@ impl WholeRun {
                 vec![group]
             }
             Piece::Pair { first, second } => vec![first, second],
-            Piece::Pump | Piece::Card | Piece::Played { .. } => Vec::new(),
+            Piece::Pump | Piece::Card | Piece::Played { .. } | Piece::Held { .. } => Vec::new(),
         }
     }
 
@@ -604,6 +708,7 @@ impl WholeRun {
                 group.separate |= !answered.is_empty()
                     && answered.len() == usize::from(group.fan_count).min(SLOTS);
             }
+            self.record.ended_unix = Some(self.begun_unix + self.since_start(now) as u64);
             self.stage = Some(WholeStage::Done);
             return Some(Outcome::Sounded(Box::new(self.record.clone())));
         };
@@ -632,9 +737,215 @@ impl WholeRun {
                     listening: None,
                 })
             }
+            Piece::Held { what } => {
+                let percents = self.held_percents(what);
+                if percents.is_empty() {
+                    self.finish_piece(piece);
+                    return self.start_piece(now);
+                }
+                self.hold(what, percents, 0, Vec::new(), now)
+            }
             _ => self.start_glide(piece, now),
         });
         None
+    }
+
+    fn held_percents(&self, what: Held) -> Vec<u8> {
+        let above = |least: u8, speeds: &[u8]| -> Vec<u8> {
+            let faster = speeds.iter().copied();
+            faster.filter(|percent| *percent > least).collect()
+        };
+        match what {
+            Held::Quiet => vec![0],
+            Held::Everything => above(self.minimums.iter().copied().min().unwrap_or(0), &HELD_FANS),
+            Held::Group { group } => above(self.minimums[group], &HELD_FANS),
+            Held::Pump => HELD_PUMP.to_vec(),
+            Held::Card => {
+                let card = self.available.card.as_ref();
+                let least = card.map_or(100, |card| card.min_percent);
+                above(least.saturating_sub(1), &HELD_CARD)
+            }
+            // Only fans that were found to follow their own command.
+            Held::Fan { group, .. } => {
+                let count = usize::from(self.groups[group].fan_count).min(SLOTS);
+                let separate = self.answered[group].len() == count;
+                above(self.minimums[group], if separate { &[100] } else { &[] })
+            }
+        }
+    }
+
+    fn hold(
+        &mut self,
+        what: Held,
+        percents: Vec<u8>,
+        at: usize,
+        takes: Vec<HeldTake>,
+        now: f64,
+    ) -> WholeStage {
+        let percent = percents[at];
+        let mut speeds = self.slowest();
+        let every = |least: u8| [percent.max(least); SLOTS];
+        match what {
+            Held::Quiet => {}
+            Held::Everything => {
+                speeds.fans = self.minimums.iter().map(|least| every(*least)).collect();
+            }
+            Held::Group { group } => speeds.fans[group] = every(self.minimums[group]),
+            Held::Fan { group, fan } => {
+                speeds.fans[group][fan] = percent.max(self.minimums[group]);
+            }
+            Held::Pump => speeds.pump = percent,
+            Held::Card => {}
+        }
+        self.card = (what == Held::Card).then_some(percent);
+        self.commanded = speeds;
+        WholeStage::Working(Step::Holding(Holding {
+            before: self.reported(what),
+            what,
+            percents,
+            at,
+            since: now,
+            trace: RpmTrace::default(),
+            listening: None,
+            takes,
+        }))
+    }
+
+    /// The speeds that tell whether what is held has got there, by what
+    /// reports them.
+    fn reported(&self, what: Held) -> Vec<Vec<u16>> {
+        match what {
+            Held::Quiet => Vec::new(),
+            Held::Everything => self.latest_rpm.clone(),
+            Held::Group { group } | Held::Fan { group, .. } => vec![self.latest_rpm[group].clone()],
+            Held::Pump => vec![self.latest_pump_rpm.into_iter().collect()],
+            Held::Card => vec![self.latest_card_rpm.into_iter().collect()],
+        }
+    }
+
+    fn advance_holding(&mut self, mut holding: Holding, obs: &Observation, client: &ClientInput) {
+        let now = obs.now_s;
+        if holding.what == Held::Card && !self.card_is_calm(obs) {
+            self.record.card_skipped = true;
+            self.leave_piece();
+            self.stage = Some(self.rest(now));
+            return;
+        }
+        let reported = self.reported(holding.what);
+        // A radio falls silent for a while now and then, and an old report
+        // that stays the same is no steady speed.
+        let mut both = reported.iter().zip(&holding.before);
+        let fresh = both.all(|(now, before)| now != before);
+        let percent = holding.percents[holding.at];
+        let Some(mut listening) = holding.listening.take() else {
+            let waited = now - holding.since;
+            if fresh {
+                holding.trace.push(reported.concat(), now);
+            }
+            let there = holding.what == Held::Quiet
+                || (waited >= SOUND_SETTLE_MIN_SECONDS && holding.trace.steady(now));
+            if there || waited >= SOUND_SETTLE_MAX_SECONDS {
+                let mut listening = self.listen(HELD_LISTEN_SECONDS, false, now);
+                let (test, place) = (self.begun_unix, self.piece);
+                let what = self.label(holding.what);
+                listening.request.close = Some(format!("{test}/{place:02}-{what}-{percent}"));
+                holding.listening = Some(listening);
+            }
+            self.stage = Some(WholeStage::Working(Step::Holding(holding)));
+            return;
+        };
+        let Some(report) = self.answer(&mut listening, client, now) else {
+            holding.listening = Some(listening);
+            self.stage = Some(WholeStage::Working(Step::Holding(holding)));
+            return;
+        };
+        let unsure = report.spread_db > NOISY_SPREAD_DB;
+        if unsure && listening.retries_left > 0 {
+            listening.retries_left -= 1;
+            self.ask_again(&mut listening, now);
+            holding.listening = Some(listening);
+            self.stage = Some(WholeStage::Working(Step::Holding(holding)));
+            return;
+        }
+        if let Some((part, turning)) = self.held_part(holding.what, percent) {
+            let opening = self.opening.as_ref();
+            holding.takes.push(HeldTake {
+                part,
+                rpm: self.latest_rpm.clone(),
+                pump_rpm: if holding.what == Held::Card {
+                    self.latest_card_rpm
+                } else {
+                    self.latest_pump_rpm
+                },
+                level_db: report.level_db,
+                reference_db: opening.map_or(report.level_db, |look| look.level_db),
+                close_db: report.close_db.clone(),
+                tones: report.tones.clone(),
+                unsure,
+                reached: fresh && turning,
+                recording: listening.request.close.clone(),
+            });
+        }
+        let next = holding.at + 1;
+        if next < holding.percents.len() {
+            self.stage = Some(self.hold(holding.what, holding.percents, next, holding.takes, now));
+            return;
+        }
+        self.record.held.extend(holding.takes);
+        self.finish_piece(Piece::Held { what: holding.what });
+        self.stage = Some(self.rest(now));
+    }
+
+    /// What was held, and whether everything that should have sped up did.
+    /// `None` for a fan that cannot be told from the others.
+    fn held_part(&self, what: Held, percent: u8) -> Option<(Part, bool)> {
+        let gained = |group: usize, fan: usize| {
+            let rest = self.rest_rpm.get(group).and_then(|rest| rest.get(fan));
+            let rest = f32::from(rest.copied().unwrap_or(0)).max(1.0);
+            f32::from(self.latest_rpm[group][fan]) >= TOOK_PART * rest
+        };
+        // A speed close to the slowest says little about who took part.
+        let all = |group: usize| {
+            u16::from(percent) < 2 * u16::from(self.minimums[group])
+                || (0..self.latest_rpm[group].len()).all(|fan| gained(group, fan))
+        };
+        Some(match what {
+            Held::Quiet => (Part::Reference, true),
+            Held::Everything => (
+                Part::Everything { percent },
+                (0..self.groups.len()).all(all),
+            ),
+            Held::Group { group } => (Part::Group { group, percent }, all(group)),
+            Held::Pump => (Part::Pump { percent }, true),
+            Held::Card => (Part::Card { percent }, true),
+            Held::Fan { group, .. } => {
+                let fans = 0..self.latest_rpm[group].len();
+                let faster: Vec<usize> = fans.filter(|fan| gained(group, *fan)).collect();
+                let [fan] = faster[..] else { return None };
+                (
+                    Part::Fan {
+                        group,
+                        fan,
+                        percent,
+                    },
+                    true,
+                )
+            }
+        })
+    }
+
+    /// Names a recording. Groups of one kind are called the same, so they go
+    /// by their place.
+    fn label(&self, what: Held) -> String {
+        let of = |group: usize| format!("group-{}", group + 1);
+        match what {
+            Held::Quiet => "quiet".into(),
+            Held::Everything => "everything".into(),
+            Held::Group { group } => of(group),
+            Held::Pump => "pump".into(),
+            Held::Card => "graphics-card".into(),
+            Held::Fan { group, fan } => format!("{}-slot-{}", of(group), fan + 1),
+        }
     }
 
     fn finish_piece(&mut self, piece: Piece) {
@@ -698,6 +1009,10 @@ impl WholeRun {
             }
             WholeStage::Working(Step::Ramping(ramp)) => {
                 self.advance_ramp(ramp, client, now);
+                None
+            }
+            WholeStage::Working(Step::Holding(holding)) => {
+                self.advance_holding(holding, obs, client);
                 None
             }
         }
@@ -1052,7 +1367,7 @@ impl WholeRun {
                     fan: answering.unwrap_or(fan),
                     percent,
                 },
-                Piece::Ramp { .. } | Piece::Played { .. } => continue,
+                Piece::Ramp { .. } | Piece::Played { .. } | Piece::Held { .. } => continue,
             };
             // At its slowest it is what everything else is set against.
             if percent == glide.low && piece != Piece::Card {
@@ -1297,6 +1612,19 @@ impl WholeRun {
         }
         let id = |group: usize| self.groups[group].device_id.clone();
         Some(match self.current()? {
+            Piece::Held { what } => match what {
+                Held::Quiet => TuningFocus::Quiet,
+                Held::Everything => TuningFocus::Everything,
+                Held::Group { group } => TuningFocus::Group {
+                    device_id: id(group),
+                },
+                Held::Pump => TuningFocus::Pump,
+                Held::Card => TuningFocus::Card,
+                Held::Fan { group, fan } => TuningFocus::Fan {
+                    device_id: id(group),
+                    fan: fan as u8,
+                },
+            },
             Piece::Everything => TuningFocus::Everything,
             Piece::Group { group } => TuningFocus::Group {
                 device_id: id(group),
@@ -1371,7 +1699,11 @@ impl WholeRun {
                     | Step::Playing {
                         listening: Some(listening),
                         ..
-                    },
+                    }
+                    | Step::Holding(Holding {
+                        listening: Some(listening),
+                        ..
+                    }),
                 )) => Some(listening.request.clone()),
                 Some(WholeStage::Working(Step::Ramping(Ramp {
                     state: RampState::Running { request, .. },

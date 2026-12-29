@@ -2,7 +2,7 @@
 //! whether a microphone hears well enough to be used.
 
 use crate::loudness::{a_weighted_level_db, db_to_power, power_to_db, summarize};
-use crate::spectrum::{spectrum_of, Spectrum};
+use crate::spectrum::{spectrum_of, CloseLook, Spectrum};
 use lianli_shared::tuning::SoundMoment;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -19,6 +19,7 @@ pub struct Heard {
     pub series_db: Vec<f32>,
     /// Empty where nobody asked for them.
     pub moments: Vec<SoundMoment>,
+    pub close: CloseLook,
 }
 
 /// A fan sounds the same all the time, and what passes by adds to it. So the
@@ -54,6 +55,7 @@ pub fn reduce(samples: &[f32], sample_rate: u32) -> Option<Heard> {
         spectrum: spectrum_of(&stretches, sample_rate),
         series_db: levels,
         moments: Vec::new(),
+        close: CloseLook::default(),
     })
 }
 

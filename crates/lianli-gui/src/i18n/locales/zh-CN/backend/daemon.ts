@@ -250,6 +250,7 @@ const messages: typeof en = {
     gameNeedsFansPart: "请先运行“风扇和 CPU”部分，并保持连接相同的风扇",
     graphicsUnreadable: "无法读取显卡的温度和负载，因此无法运行“游戏”部分",
     runActive: "请等待校准完成后再应用模式",
+    deleteWhileRunning: "请等待测试结束后再删除结果",
     noProfile: "请先运行一次校准",
     unknownRun: "该校准未在运行",
     abort: {

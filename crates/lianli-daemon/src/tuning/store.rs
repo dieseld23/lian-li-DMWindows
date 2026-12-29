@@ -136,6 +136,24 @@ impl StoredRun {
         true
     }
 
+    /// Lets go of what one part measured. The game and pump parts stay when
+    /// the fans part goes, unused until the same fans are tested again.
+    pub fn forget(&mut self, part: TuningPart) {
+        self.rooms.remove(&part);
+        self.coming_rooms.remove(&part);
+        match part {
+            TuningPart::FansCpu | TuningPart::Whole => self.fans_cpu = None,
+            TuningPart::Game => self.game = None,
+            TuningPart::Pump => self.pump = None,
+            TuningPart::Sound => {
+                self.sound = None;
+                self.sound_started = None;
+            }
+            TuningPart::Quick => self.quick = None,
+            TuningPart::SoundCheck => {}
+        }
+    }
+
     /// Takes in a finished quick calibration. The full test stays: it knows
     /// more, and is only set aside while other fans are fitted.
     /// What an earlier one saw a fan fail to do, or heard, outlives one that
@@ -201,12 +219,13 @@ impl StoredRun {
             .collect()
     }
 
-    /// When each of those parts was begun.
+    /// When each of those parts was begun. The Sound part may be made up over
+    /// several days, so it goes by its end.
     pub fn dates(&self) -> BTreeMap<TuningPart, u64> {
         let begun = |part: &TuningPart| match part {
             TuningPart::Game => self.game.as_ref().map(|game| game.created_unix),
             TuningPart::Pump => self.pump.as_ref().map(|pump| pump.created_unix),
-            TuningPart::Sound => self.sound.as_ref().map(|sound| sound.created_unix),
+            TuningPart::Sound => self.sound.as_ref().map(SoundRecord::ended),
             TuningPart::Quick => self.quick.as_ref().map(|quick| quick.heat.created_unix),
             _ => self.fans_cpu.as_ref().map(|fans| fans.created_unix),
         };
@@ -237,8 +256,37 @@ impl StoredRun {
             .or_else(|| quick().filter(|_| !listened))
     }
 
+    pub fn unfinished_sound(self, now_unix: u64) -> Option<SoundRecord> {
+        self.sound_started
+            .filter(|record| record.may_go_on(now_unix))
+    }
+
+    /// What a new Sound part may build on: one that was stopped, or for a
+    /// close look a finished one that has none.
+    pub fn sound_before(mut self, enhanced: bool, now_unix: u64) -> Option<SoundRecord> {
+        let finished = self.sound.take().filter(|_| enhanced).map(|mut record| {
+            // Older records do not say when they ended.
+            record.ended_unix = Some(record.ended());
+            record
+        });
+        self.unfinished_sound(now_unix)
+            .or_else(|| finished.filter(|record| record.may_be_added_to(now_unix)))
+    }
+
     /// Takes in a finished Sound part.
-    pub fn keep_sound(&mut self, record: SoundRecord) {
+    pub fn keep_sound(&mut self, mut record: SoundRecord) {
+        // A part without a close look does not take away an earlier one.
+        if let Some(former) = self.sound.take().filter(|_| record.held.is_empty()) {
+            let fans = |record: &SoundRecord| -> Vec<(String, u8)> {
+                let groups = record.groups.iter();
+                groups
+                    .map(|group| (group.device_id.clone(), group.fan_count))
+                    .collect()
+            };
+            if fans(&former) == fans(&record) && former.microphone == record.microphone {
+                record.held = former.held;
+            }
+        }
         let room = self.coming_rooms.remove(&TuningPart::Sound);
         self.rooms
             .insert(TuningPart::Sound, room.unwrap_or_default());
@@ -464,6 +512,53 @@ mod tests {
             2,
             "other fans were heard"
         );
+    }
+
+    #[test]
+    fn a_close_look_builds_on_a_finished_part_and_outlives_a_plain_one() {
+        let heard = |created_unix: u64, percents: &[u8]| SoundRecord {
+            created_unix,
+            groups: vec![lianli_tuning::sound::SoundGroup {
+                device_id: "wireless:aa".into(),
+                fan_count: 3,
+                min_percent: 11,
+                separate: false,
+            }],
+            done: vec![lianli_tuning::sound::Piece::Everything],
+            held: percents
+                .iter()
+                .map(|percent| lianli_tuning::sound::HeldTake {
+                    part: lianli_tuning::sound::Part::Everything { percent: *percent },
+                    rpm: Vec::new(),
+                    pump_rpm: None,
+                    level_db: -50.0,
+                    reference_db: -66.0,
+                    close_db: Vec::new(),
+                    tones: Vec::new(),
+                    unsure: false,
+                    reached: true,
+                    recording: None,
+                })
+                .collect(),
+            ..SoundRecord::default()
+        };
+        let day = 24 * 3600;
+        let mut run = StoredRun::default();
+        run.keep_sound(heard(100, &[]));
+        assert!(run.clone().sound_before(false, day).is_none());
+        let before = run.clone().sound_before(true, 2 * day).unwrap();
+        assert_eq!(before.ended_unix, Some(100));
+        assert!(run.clone().sound_before(true, 9 * day).is_none());
+
+        run.keep_sound(heard(200, &[40, 100]));
+        assert!(run.clone().sound_before(true, day).is_none());
+        run.keep_sound(heard(300, &[]));
+        assert_eq!(run.sound.as_ref().unwrap().held.len(), 2);
+        run.keep_sound(SoundRecord {
+            groups: Vec::new(),
+            ..heard(400, &[])
+        });
+        assert!(run.sound.unwrap().held.is_empty(), "other fans");
     }
 
     #[test]
