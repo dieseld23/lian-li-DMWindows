@@ -148,7 +148,7 @@ fn preflight_refusal(error: PreflightError) -> UiError {
         ),
         PreflightError::CpuTemperatureMissing => refusal(
             "cpuTemperatureMissing",
-            "The CPU temperature cannot be read, and the test loads the CPU with fans slowed. Run the daemon as the service or as administrator",
+            "The CPU temperature cannot be read, and the calibration loads the CPU with fans slowed. Run the daemon as the service or as administrator",
         ),
         PreflightError::NoFansPart => refusal(
             "gameNeedsFansPart",
@@ -550,7 +550,7 @@ impl TuningHost {
             .ok_or_else(|| {
                 refusal(
                     "noMeasurements",
-                    "Run the Fans and CPU part of the test first",
+                    "Run the Fans and CPU part of the calibration first",
                 )
             })
     }
@@ -632,7 +632,7 @@ impl TuningHost {
             if inner.running || !inner.runner_gone {
                 return Err(refusal(
                     "deleteWhileRunning",
-                    "Wait for the test to finish before changing results",
+                    "Wait for the calibration to finish before changing results",
                 ));
             }
             let mut run = store::load_run(&run_path);
@@ -671,7 +671,7 @@ impl TuningHost {
             if inner.running || !inner.runner_gone {
                 return Err(refusal(
                     "deleteWhileRunning",
-                    "Wait for the test to finish before changing results",
+                    "Wait for the calibration to finish before changing results",
                 ));
             }
             let deleted = store::load_run(&store::deleted_path(&self.profile_path));
@@ -873,7 +873,7 @@ impl TuningHost {
             {
                 return Err(refusal(
                     "groupAway",
-                    "A fan group from your full test is not connected. Reconnect it, or run the Fans and CPU part for the fans you have now",
+                    "A fan group from your full calibration is not connected. Reconnect it, or run the Fans and CPU part for the fans you have now",
                 ));
             }
             match seeded(&groups, tested.as_ref()) {

@@ -108,7 +108,7 @@ const messages: typeof en = {
   },
   tuning: {
     daemonLost: "El daemon dejó de responder",
-    nothingChosen: "No se eligió ninguna prueba",
+    nothingChosen: "No se eligió ninguna calibración",
     startFailed: "No se pudo iniciar la calibración: {error}",
     noRecordings: "No hay grabaciones en este equipo",
     recordingsNotDeleted: "No se pudieron eliminar las grabaciones: {error}",

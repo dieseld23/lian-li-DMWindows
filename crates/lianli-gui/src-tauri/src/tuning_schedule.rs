@@ -541,7 +541,7 @@ pub fn tuning_schedule_set(plan: Plan) -> Result<(), CommandError> {
     let schedule = Schedule::new(plan, unix_now());
     if schedule.over() {
         return Err(CommandError::ui(
-            "No test was chosen",
+            "No calibration was chosen",
             UiMessage::new("gui.tuning.nothingChosen"),
         ));
     }

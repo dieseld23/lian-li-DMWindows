@@ -364,7 +364,7 @@ impl Checker<'_> {
                     Some(mode),
                     false,
                     "pumpNotTested",
-                    "The pump has not been tested, so its curve was left out".into(),
+                    "The pump has not been calibrated, so its curve was left out".into(),
                 );
                 return Ok(None);
             }
@@ -449,7 +449,7 @@ impl Checker<'_> {
             false,
             "raisedToMeasured",
             &[("group", label.into())],
-            format!("{label} was raised where it was slower than anything the test tried"),
+            format!("{label} was raised where it was slower than anything the calibration tried"),
         );
     }
 
@@ -625,7 +625,7 @@ impl Checker<'_> {
                 return Err((
                     "sensorNotRead",
                     vec![group(), ("sensor", sensor_key(sensor).into())],
-                    format!("{label} follows a temperature the test did not read"),
+                    format!("{label} follows a temperature the calibration did not read"),
                 ));
             }
             None => match self.part_named(&leg.sensor) {
@@ -635,7 +635,9 @@ impl Checker<'_> {
                     return Err((
                         "unknownSensor",
                         vec![group(), ("name", name.clone())],
-                        format!("{label} follows \"{name}\", which the test did not measure"),
+                        format!(
+                            "{label} follows \"{name}\", which the calibration did not measure"
+                        ),
                     ));
                 }
             },

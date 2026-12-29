@@ -481,19 +481,19 @@ pub fn findings(
         match *note {
             PhaseNote::CpuHalved { probe_c } => list.push(finding(
                 "cpuLoadHalved",
-                format!("The CPU reached {probe_c:.0} °C with every fan at full speed, so the CPU test ran on half the cores"),
+                format!("The CPU reached {probe_c:.0} °C with every fan at full speed, so the CPU calibration ran on half the cores"),
                 key("cpuLoadHalved").param("celsius", format!("{probe_c:.0}")),
                 None,
             )),
             PhaseNote::CpuSkipped { probe_c } => list.push(finding(
                 "cpuPhaseSkipped",
-                format!("The CPU reached {probe_c:.0} °C at full fan speed even on half the cores, so the CPU test was skipped"),
+                format!("The CPU reached {probe_c:.0} °C at full fan speed even on half the cores, so the CPU calibration was skipped"),
                 key("cpuPhaseSkipped").param("celsius", format!("{probe_c:.0}")),
                 None,
             )),
             PhaseNote::LimitAtFullSpeed { sensor, celsius, .. } => list.push(finding(
                 "limitAtFullSpeed",
-                format!("The {} reached {celsius:.0} °C with every fan at full speed, so that part of the test ended early", sensor_name(sensor)),
+                format!("The {} reached {celsius:.0} °C with every fan at full speed, so that part of the calibration ended early", sensor_name(sensor)),
                 key("limitAtFullSpeed")
                     .param("sensor", sensor_key(sensor))
                     .param("celsius", format!("{celsius:.0}")),
@@ -508,20 +508,20 @@ pub fn findings(
             PhaseNote::SinceFullTest { warmer_percent } if warmer_percent >= COOLS_WORSE_PERCENT => {
                 list.push(finding(
                     "coolsWorse",
-                    format!("The CPU now warms {warmer_percent:.0}% more for the same power than in the full test. Look for dust and fans that turn slowly, and if that does not help run the Fans and CPU part again"),
+                    format!("The CPU now warms {warmer_percent:.0}% more for the same power than in the full calibration. Look for dust and fans that turn slowly, and if that does not help run the Fans and CPU part again"),
                     key("coolsWorse").param("percent", format!("{warmer_percent:.0}")),
                     None,
                 ));
             }
             PhaseNote::SinceFullTest { .. } => list.push(finding(
                 "coolsTheSame",
-                "The quick calibration found no clear change in cooling since the full test".into(),
+                "The quick calibration found no clear change in cooling since the full calibration".into(),
                 key("coolsTheSame"),
                 None,
             )),
             PhaseNote::LimitSinceFullTest => list.push(finding(
                 "hotSinceFullTest",
-                "The quick calibration reached a temperature limit that the full test did not at the same fan speeds. Look for dust, stopped fans and a pump that is not running, then run the Fans and CPU part again".into(),
+                "The quick calibration reached a temperature limit that the full calibration did not at the same fan speeds. Look for dust, stopped fans and a pump that is not running, then run the Fans and CPU part again".into(),
                 key("hotSinceFullTest"),
                 None,
             )),
@@ -544,7 +544,7 @@ pub fn findings(
     if record.fans_together {
         list.push(finding(
             "quickOnly",
-            "These modes come from a quick calibration. It treats all fan groups alike and only estimates where temperatures settle. The full test, starting with Fans and CPU, finds what each group does".into(),
+            "These modes come from a quick calibration. It treats all fan groups alike and only estimates where temperatures settle. The full calibration, starting with Fans and CPU, finds what each group does".into(),
             key("quickOnly"),
             None,
         ));
@@ -561,7 +561,7 @@ pub fn findings(
         if let Some((sensor, celsius, _)) = nearest {
             list.push(finding(
                 "limitReached",
-                format!("The {} reached {celsius:.0} °C during the test with fans at {:?}%, so no mode runs them that slowly under full load", sensor_name(sensor), point.speeds),
+                format!("The {} reached {celsius:.0} °C during the calibration with fans at {:?}%, so no mode runs them that slowly under full load", sensor_name(sensor), point.speeds),
                 key("limitReached")
                     .param("sensor", sensor_key(sensor))
                     .param("celsius", format!("{celsius:.0}")),
@@ -615,7 +615,7 @@ pub fn findings(
     if let Some(limit) = part_load_at_limit {
         list.push(finding(
             "partLoadLimited",
-            format!("Even at part load the CPU reached {limit:.0} °C, where it holds itself back, so what each fan group does could not be measured well. Run the test again when the room is cooler"),
+            format!("Even at part load the CPU reached {limit:.0} °C, where it holds itself back, so what each fan group does could not be measured well. Run the calibration again when the room is cooler"),
             key("partLoadLimited").param("celsius", format!("{limit:.0}")),
             None,
         ));
@@ -625,17 +625,17 @@ pub fn findings(
         let told = if drift.abs() > DRIFT_CORRECTABLE {
             Some((
                 "roomUnsteady",
-                format!("The same fan speeds read {size} °C apart at the start and the end of the CPU test, too much to allow for. The CPU results are less reliable; run the test again when the room's temperature is steady"),
+                format!("The same fan speeds read {size} °C apart at the start and the end of the CPU calibration, too much to allow for. The CPU results are less reliable; run the calibration again when the room's temperature is steady"),
             ))
         } else if drift >= ROOM_DRIFT_WORTH_SAYING {
             Some((
                 "roomWarmed",
-                format!("The PC ran {size} °C warmer at the end of the CPU test than at its start at the same fan speeds, as a room warms during a long test. The results allow for it"),
+                format!("The PC ran {size} °C warmer at the end of the CPU calibration than at its start at the same fan speeds, as a room warms during a long calibration. The results allow for it"),
             ))
         } else if drift <= -ROOM_DRIFT_WORTH_SAYING {
             Some((
                 "roomCooled",
-                format!("The PC ran {size} °C cooler at the end of the CPU test than at its start at the same fan speeds, as the room cooled. The results allow for it"),
+                format!("The PC ran {size} °C cooler at the end of the CPU calibration than at its start at the same fan speeds, as the room cooled. The results allow for it"),
             ))
         } else {
             None

@@ -75,7 +75,7 @@ export default {
     onRadiator: "Fans on its radiator",
     choose: "Choose a fan group",
     radiatorFan: "{name}: {speeds}",
-    radiatorHint: "This tells the app which fans cool the liquid. The cooling test and the export for an AI use it. The group keeps its own settings above.",
+    radiatorHint: "This tells the app which fans cool the liquid. Fan calibration and the export for an AI use it. The group keeps its own settings above.",
   },
   groupCard: {
     fanCount: "{count} fans",

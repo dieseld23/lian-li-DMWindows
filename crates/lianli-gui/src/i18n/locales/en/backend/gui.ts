@@ -103,7 +103,7 @@ export default {
   },
   tuning: {
     daemonLost: "The daemon stopped answering",
-    nothingChosen: "No test was chosen",
+    nothingChosen: "No calibration was chosen",
     startFailed: "Calibration could not be started: {error}",
     noRecordings: "There are no recordings on this PC",
     recordingsNotDeleted: "The recordings could not be deleted: {error}",

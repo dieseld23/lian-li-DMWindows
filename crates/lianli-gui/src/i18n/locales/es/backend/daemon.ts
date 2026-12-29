@@ -224,14 +224,14 @@ const messages: typeof en = {
     noTemperature:
       "No se puede leer ninguna temperatura. Ejecuta el daemon como servicio o como administrador para que pueda leer la temperatura de la CPU",
     cpuTemperatureMissing:
-      "No se puede leer la temperatura de la CPU, y la prueba carga la CPU con los ventiladores a baja velocidad. Ejecuta el daemon como servicio o como administrador",
+      "No se puede leer la temperatura de la CPU, y la calibración carga la CPU con los ventiladores a baja velocidad. Ejecuta el daemon como servicio o como administrador",
     roomTemperature: "La temperatura ambiente debe estar entre -20 y 60 °C",
     notSaved: "El daemon no pudo guardar esto. Revisa su registro para ver el motivo",
     cardNotFree:
       "Ahora no se pueden controlar los ventiladores de la tarjeta gráfica. Cierra otros programas que los ajusten o deja esa opción desactivada",
     groupAway:
-      "Un grupo de ventiladores de tu prueba completa no está conectado. Vuelve a conectarlo o ejecuta la parte Ventiladores y CPU con los ventiladores que tienes ahora",
-    noMeasurements: "Ejecuta primero la parte Ventiladores y CPU de la prueba",
+      "Un grupo de ventiladores de tu calibración completa no está conectado. Vuelve a conectarlo o ejecuta la parte Ventiladores y CPU con los ventiladores que tienes ahora",
+    noMeasurements: "Ejecuta primero la parte Ventiladores y CPU de la calibración",
     import: {
       tooLarge: "Esta respuesta supera los 256 KB, así que no se leyó",
       notJson: "No se encontró una respuesta en el formato esperado: {detail}",
@@ -245,15 +245,15 @@ const messages: typeof en = {
       missingGroup: "No dice nada sobre {group}",
       legCount: "{group} necesita entre una y cuatro curvas",
       legDropped: "{group} puede seguir un solo sensor, así que se omitió su curva para la {sensor}",
-      unknownSensor: "{group} sigue \"{name}\", que la prueba no midió",
-      sensorNotRead: "{group} sigue la {sensor}, que la prueba no leyó",
+      unknownSensor: "{group} sigue \"{name}\", que la calibración no midió",
+      sensorNotRead: "{group} sigue la {sensor}, que la calibración no leyó",
       pointCount: "{group} necesita entre 2 y 16 puntos",
       pointRange: "{group} tiene un punto fuera de 0 a 110 °C o de 0 a 100 %",
       fallingCurve: "{group} reduce la velocidad al calentarse, a {celsius} °C",
       raisedToMinimum: "{group} se subió al {percent} %, lo más lento a lo que sus ventiladores giran con fiabilidad",
       extendedToFull: "Se hizo que {group} llegue al 100 % a los {celsius} °C",
       raisedToProtection: "{group} se subió donde giraba despacio estando caliente",
-      raisedToMeasured: "{group} se subió donde era más lento que todo lo que probó la prueba",
+      raisedToMeasured: "{group} se subió donde era más lento que todo lo que probó la calibración",
       raisedToBoard: "{group} se subió al {percent} % para contener la temperatura de la placa o de una unidad",
       unknownResponse: "{group} pidió una respuesta que la aplicación no conoce, así que se usa la habitual del modo",
       responseBounded: "{group} pidió una respuesta fuera del rango seguro, así que se ajustó a él",
@@ -261,7 +261,7 @@ const messages: typeof en = {
       partNotRead: "{part} no se puede leer ahora, así que ningún ventilador lo sigue",
       cpuNotFollowed: "La CPU depende de {group}, que no sigue su temperatura",
       pumpLeft: "No dice nada de la bomba, así que se usa la configuración propia de la aplicación",
-      pumpNotTested: "La bomba no se ha probado, así que se omitió su curva",
+      pumpNotTested: "La bomba no se ha calibrado, así que se omitió su curva",
     },
     noMicrophone: "La parte Sonido y su prueba necesitan un micrófono",
     noPump: "La parte Bomba necesita una bomba que esta aplicación controle y que informe su velocidad",
@@ -269,7 +269,7 @@ const messages: typeof en = {
     modeSensorMissing: "Ahora no se puede leer una temperatura que sigue un modo, así que no se pueden probar los modos",
     graphicsUnreadable: "No se pueden leer la temperatura ni la carga de la tarjeta gráfica, así que la parte Juego no puede ejecutarse",
     runActive: "Espera a que termine la calibración antes de aplicar un modo",
-    deleteWhileRunning: "Espera a que termine la prueba antes de cambiar los resultados",
+    deleteWhileRunning: "Espera a que termine la calibración antes de cambiar los resultados",
     noProfile: "Primero ejecuta una calibración",
     unknownRun: "Esa calibración no está en curso",
     abort: {
@@ -324,21 +324,21 @@ const messages: typeof en = {
         "{group} suena menos que la habitación hasta el {percent} %; hacerlo girar más lento no aporta nada",
       littleGainAbove: "Hacer girar {group} a más del {percent} % baja las temperaturas menos de medio grado",
       limitReached:
-        "La {sensor} alcanzó {celsius} °C durante la prueba, así que ningún modo hace girar los ventiladores tan lento a plena carga",
+        "La {sensor} alcanzó {celsius} °C durante la calibración, así que ningún modo hace girar los ventiladores tan lento a plena carga",
       limitAtFullSpeed:
-        "La {sensor} alcanzó {celsius} °C con todos los ventiladores a velocidad máxima, así que esa parte de la prueba terminó antes",
+        "La {sensor} alcanzó {celsius} °C con todos los ventiladores a velocidad máxima, así que esa parte de la calibración terminó antes",
       cpuLimited:
         "La CPU se mantiene sola a {celsius} °C a plena carga cediendo potencia, hagan lo que hagan los ventiladores. Con ventiladores más lentos pierde velocidad en lugar de calentarse: cerca del {percent} % de su potencia con los ventiladores al mínimo",
       loopUnreadable:
         "La CPU se quedó a la misma temperatura con cualquier velocidad de ventilador y este equipo no informa de nada más con lo que juzgar su refrigeración, así que los resultados de la CPU dicen poco",
       partLoadLimited:
-        "Incluso con carga parcial, la CPU alcanzó {celsius} °C, donde se limita sola, así que no se pudo medir bien lo que hace cada grupo de ventiladores. Repite la prueba cuando la habitación esté más fría",
+        "Incluso con carga parcial, la CPU alcanzó {celsius} °C, donde se limita sola, así que no se pudo medir bien lo que hace cada grupo de ventiladores. Repite la calibración cuando la habitación esté más fría",
       roomWarmed:
-        "El equipo estuvo {celsius} °C más caliente al final de la prueba de la CPU que al principio con las mismas velocidades de ventilador, como ocurre cuando una habitación se calienta durante una prueba larga. Los resultados lo tienen en cuenta",
+        "El equipo estuvo {celsius} °C más caliente al final de la calibración de la CPU que al principio con las mismas velocidades de ventilador, como ocurre cuando una habitación se calienta durante una calibración larga. Los resultados lo tienen en cuenta",
       roomCooled:
-        "El equipo estuvo {celsius} °C más frío al final de la prueba de la CPU que al principio con las mismas velocidades de ventilador, porque la habitación se enfrió. Los resultados lo tienen en cuenta",
+        "El equipo estuvo {celsius} °C más frío al final de la calibración de la CPU que al principio con las mismas velocidades de ventilador, porque la habitación se enfrió. Los resultados lo tienen en cuenta",
       roomUnsteady:
-        "Las mismas velocidades de ventilador dieron lecturas con {celsius} °C de diferencia al principio y al final de la prueba de la CPU, demasiado para tenerlo en cuenta. Los resultados de la CPU son menos fiables; repite la prueba cuando la temperatura de la habitación sea estable",
+        "Las mismas velocidades de ventilador dieron lecturas con {celsius} °C de diferencia al principio y al final de la calibración de la CPU, demasiado para tenerlo en cuenta. Los resultados de la CPU son menos fiables; repite la calibración cuando la temperatura de la habitación sea estable",
       partLoadHotter:
         "Con {threads} hilos ocupados, la CPU estuvo un {percent} % más caliente por cada vatio que a plena carga. Las predicciones para cargas más ligeras usan esa cifra",
       partLoadCooler:
@@ -359,19 +359,19 @@ const messages: typeof en = {
         "La bomba no llegó a velocidad máxima cuando se le pidió, así que se dejó como estaba y no se ajustó",
       pumpSkippedNoCpuStep: "El paso de CPU no dio un resultado utilizable, así que la bomba no se ajustó",
       cpuLoadHalved:
-        "La CPU alcanzó {celsius} °C con todos los ventiladores a velocidad máxima, así que la prueba de CPU usó la mitad de los núcleos",
+        "La CPU alcanzó {celsius} °C con todos los ventiladores a velocidad máxima, así que la calibración de CPU usó la mitad de los núcleos",
       cpuPhaseSkipped:
-        "La CPU alcanzó {celsius} °C a velocidad máxima incluso con la mitad de los núcleos, así que se omitió la prueba de CPU",
+        "La CPU alcanzó {celsius} °C a velocidad máxima incluso con la mitad de los núcleos, así que se omitió la calibración de CPU",
       groupUntuned:
         "{group} no tuvo efecto sobre la CPU y se dejó como estaba. Ejecuta el paso de gráficos para ajustarlo",
       coolsWorse:
-        "La CPU se calienta ahora un {percent}% más con la misma potencia que en la prueba completa. Busca polvo y ventiladores que giren despacio y, si eso no ayuda, vuelve a ejecutar la parte Ventiladores y CPU",
+        "La CPU se calienta ahora un {percent}% más con la misma potencia que en la calibración completa. Busca polvo y ventiladores que giren despacio y, si eso no ayuda, vuelve a ejecutar la parte Ventiladores y CPU",
       coolsTheSame:
-        "La calibración rápida no encontró un cambio claro en la refrigeración desde la prueba completa",
+        "La calibración rápida no encontró un cambio claro en la refrigeración desde la calibración completa",
       quickOnly:
-        "Estos modos vienen de una calibración rápida. Trata igual a todos los grupos de ventiladores y solo estima dónde se estabilizan las temperaturas. La prueba completa, empezando por Ventiladores y CPU, averigua qué hace cada grupo",
+        "Estos modos vienen de una calibración rápida. Trata igual a todos los grupos de ventiladores y solo estima dónde se estabilizan las temperaturas. La calibración completa, empezando por Ventiladores y CPU, averigua qué hace cada grupo",
       hotSinceFullTest:
-        "La calibración rápida llegó a un límite de temperatura que la prueba completa no alcanzó con las mismas velocidades. Busca polvo, ventiladores parados y una bomba que no funcione, y luego vuelve a ejecutar la parte Ventiladores y CPU",
+        "La calibración rápida llegó a un límite de temperatura que la calibración completa no alcanzó con las mismas velocidades. Busca polvo, ventiladores parados y una bomba que no funcione, y luego vuelve a ejecutar la parte Ventiladores y CPU",
       fanDead: "El ventilador {fan} de {group} no giró ni a velocidad máxima en la calibración rápida. Revísalo, y también su cable",
       gpuLoadUnsteady:
         "La carga gráfica fue inestable, así que los resultados de la tarjeta gráfica son menos fiables",

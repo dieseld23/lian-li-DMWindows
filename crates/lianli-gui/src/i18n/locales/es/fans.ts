@@ -81,7 +81,7 @@ const messages: typeof en = {
     onRadiator: "Ventiladores de su radiador",
     choose: "Elige un grupo de ventiladores",
     radiatorFan: "{name}: {speeds}",
-    radiatorHint: "Así la aplicación sabe qué ventiladores enfrían el líquido. Lo usan la prueba de refrigeración y la exportación para una IA. El grupo conserva sus propios ajustes de arriba.",
+    radiatorHint: "Así la aplicación sabe qué ventiladores enfrían el líquido. Lo usan la calibración de los ventiladores y la exportación para una IA. El grupo conserva sus propios ajustes de arriba.",
   },
   groupCard: {
     fanCount: "{count} ventiladores",

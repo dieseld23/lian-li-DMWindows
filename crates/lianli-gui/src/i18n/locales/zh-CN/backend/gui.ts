@@ -100,7 +100,7 @@ const messages: typeof en = {
   },
   tuning: {
     daemonLost: "守护进程停止响应",
-    nothingChosen: "未选择任何测试",
+    nothingChosen: "未选择任何校准",
     startFailed: "无法开始校准：{error}",
     noRecordings: "这台电脑上没有录音",
     recordingsNotDeleted: "无法删除录音：{error}",

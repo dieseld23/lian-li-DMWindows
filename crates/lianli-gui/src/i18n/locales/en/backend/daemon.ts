@@ -205,14 +205,14 @@ export default {
     noTemperature:
       "No temperature can be read. Run the daemon as the service or as administrator so it can read the CPU temperature",
     cpuTemperatureMissing:
-      "The CPU temperature cannot be read, and the test loads the CPU with fans slowed. Run the daemon as the service or as administrator",
+      "The CPU temperature cannot be read, and the calibration loads the CPU with fans slowed. Run the daemon as the service or as administrator",
     roomTemperature: "The room temperature must be between -20 and 60 °C",
     notSaved: "The daemon could not save this. Check its log for the reason",
     cardNotFree:
       "The graphics card's fans cannot be controlled now. Close other programs that set them, or leave that option off",
     groupAway:
-      "A fan group from your full test is not connected. Reconnect it, or run the Fans and CPU part for the fans you have now",
-    noMeasurements: "Run the Fans and CPU part of the test first",
+      "A fan group from your full calibration is not connected. Reconnect it, or run the Fans and CPU part for the fans you have now",
+    noMeasurements: "Run the Fans and CPU part of the calibration first",
     import: {
       tooLarge: "This answer is larger than 256 KB, so it was not read",
       notJson: "No answer in the expected format was found: {detail}",
@@ -226,15 +226,15 @@ export default {
       missingGroup: "It says nothing about {group}",
       legCount: "{group} needs between one and four curves",
       legDropped: "{group} can follow one sensor, so its curve for the {sensor} was left out",
-      unknownSensor: "{group} follows \"{name}\", which the test did not measure",
-      sensorNotRead: "{group} follows the {sensor}, which the test did not read",
+      unknownSensor: "{group} follows \"{name}\", which the calibration did not measure",
+      sensorNotRead: "{group} follows the {sensor}, which the calibration did not read",
       pointCount: "{group} needs between 2 and 16 points",
       pointRange: "{group} has a point outside 0 to 110 °C or 0 to 100%",
       fallingCurve: "{group} slows down as it gets hotter, at {celsius} °C",
       raisedToMinimum: "{group} was raised to {percent}%, the slowest its fans run reliably",
       extendedToFull: "{group} was made to reach 100% by {celsius} °C",
       raisedToProtection: "{group} was raised where it ran slowly while hot",
-      raisedToMeasured: "{group} was raised where it was slower than anything the test tried",
+      raisedToMeasured: "{group} was raised where it was slower than anything the calibration tried",
       raisedToBoard: "{group} was raised to {percent}% to keep a board or drive temperature down",
       unknownResponse: "{group} asked for a response the app does not know, so the mode's usual one is used",
       responseBounded: "{group} asked for a response outside the safe range, so it was brought inside",
@@ -242,7 +242,7 @@ export default {
       partNotRead: "{part} cannot be read now, so no fans follow it",
       cpuNotFollowed: "The CPU depends on {group}, which does not follow its temperature",
       pumpLeft: "It says nothing about the pump, so the app's own setting is used",
-      pumpNotTested: "The pump has not been tested, so its curve was left out",
+      pumpNotTested: "The pump has not been calibrated, so its curve was left out",
     },
     noMicrophone: "The Sound part and its check need a microphone",
     noPump: "The Pump part needs one pump that this app controls and that reports its speed",
@@ -250,7 +250,7 @@ export default {
     modeSensorMissing: "A temperature that a mode follows cannot be read now, so the modes cannot be tried",
     graphicsUnreadable: "The graphics card's temperature and load cannot be read, so the Game part cannot run",
     runActive: "Wait for the calibration to finish before applying a mode",
-    deleteWhileRunning: "Wait for the test to finish before changing results",
+    deleteWhileRunning: "Wait for the calibration to finish before changing results",
     noProfile: "Run a calibration first",
     unknownRun: "That calibration is not running",
     abort: {
@@ -302,21 +302,21 @@ export default {
       inaudibleBelow: "{group} is quieter than the room up to {percent}%; running it slower gains nothing",
       littleGainAbove: "Running {group} faster than {percent}% lowers temperatures by under half a degree",
       limitReached:
-        "The {sensor} reached {celsius} °C during the test, so no mode runs the fans that slowly under full load",
+        "The {sensor} reached {celsius} °C during the calibration, so no mode runs the fans that slowly under full load",
       limitAtFullSpeed:
-        "The {sensor} reached {celsius} °C with every fan at full speed, so that part of the test ended early",
+        "The {sensor} reached {celsius} °C with every fan at full speed, so that part of the calibration ended early",
       cpuLimited:
         "The CPU holds itself at {celsius} °C under full load by giving up power, whatever the fans do. Slower fans cost it speed instead of temperature: about {percent}% of its power with the fans at their slowest",
       loopUnreadable:
         "The CPU stayed at one temperature at every fan speed and this PC reports nothing else to judge its cooling by, so the CPU results say little",
       partLoadLimited:
-        "Even at part load the CPU reached {celsius} °C, where it holds itself back, so what each fan group does could not be measured well. Run the test again when the room is cooler",
+        "Even at part load the CPU reached {celsius} °C, where it holds itself back, so what each fan group does could not be measured well. Run the calibration again when the room is cooler",
       roomWarmed:
-        "The PC ran {celsius} °C warmer at the end of the CPU test than at its start at the same fan speeds, as a room warms during a long test. The results allow for it",
+        "The PC ran {celsius} °C warmer at the end of the CPU calibration than at its start at the same fan speeds, as a room warms during a long calibration. The results allow for it",
       roomCooled:
-        "The PC ran {celsius} °C cooler at the end of the CPU test than at its start at the same fan speeds, as the room cooled. The results allow for it",
+        "The PC ran {celsius} °C cooler at the end of the CPU calibration than at its start at the same fan speeds, as the room cooled. The results allow for it",
       roomUnsteady:
-        "The same fan speeds read {celsius} °C apart at the start and the end of the CPU test, too much to allow for. The CPU results are less reliable; run the test again when the room's temperature is steady",
+        "The same fan speeds read {celsius} °C apart at the start and the end of the CPU calibration, too much to allow for. The CPU results are less reliable; run the calibration again when the room's temperature is steady",
       partLoadHotter:
         "With {threads} threads busy the CPU ran {percent}% hotter for each watt than at full load. The predictions for lighter loads use that figure",
       partLoadCooler:
@@ -336,18 +336,18 @@ export default {
         "The pump did not reach full speed when asked to, so it was left as it is and not tuned",
       pumpSkippedNoCpuStep: "The CPU step gave no usable result, so the pump was not tuned",
       cpuLoadHalved:
-        "The CPU reached {celsius} °C with every fan at full speed, so the CPU test ran on half the cores",
+        "The CPU reached {celsius} °C with every fan at full speed, so the CPU calibration ran on half the cores",
       cpuPhaseSkipped:
-        "The CPU reached {celsius} °C at full fan speed even on half the cores, so the CPU test was skipped",
+        "The CPU reached {celsius} °C at full fan speed even on half the cores, so the CPU calibration was skipped",
       groupUntuned: "{group} had no effect on the CPU and was left as it is. Run the graphics step to tune it",
       coolsWorse:
-        "The CPU now warms {percent}% more for the same power than in the full test. Look for dust and fans that turn slowly, and if that does not help run the Fans and CPU part again",
+        "The CPU now warms {percent}% more for the same power than in the full calibration. Look for dust and fans that turn slowly, and if that does not help run the Fans and CPU part again",
       coolsTheSame:
-        "The quick calibration found no clear change in cooling since the full test",
+        "The quick calibration found no clear change in cooling since the full calibration",
       quickOnly:
-        "These modes come from a quick calibration. It treats all fan groups alike and only estimates where temperatures settle. The full test, starting with Fans and CPU, finds what each group does",
+        "These modes come from a quick calibration. It treats all fan groups alike and only estimates where temperatures settle. The full calibration, starting with Fans and CPU, finds what each group does",
       hotSinceFullTest:
-        "The quick calibration reached a temperature limit that the full test did not at the same fan speeds. Look for dust, stopped fans and a pump that is not running, then run the Fans and CPU part again",
+        "The quick calibration reached a temperature limit that the full calibration did not at the same fan speeds. Look for dust, stopped fans and a pump that is not running, then run the Fans and CPU part again",
       fanDead: "Fan {fan} of {group} did not turn even at full speed in the quick calibration. Check it and its cable",
       gpuLoadUnsteady: "The graphics load was unsteady, so the graphics card results are less reliable",
       aioHeaderFans: "Fans on the liquid cooler's own header are not tuned and may have skewed the results",

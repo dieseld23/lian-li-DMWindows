@@ -77,7 +77,7 @@ const messages: typeof en = {
     onRadiator: "冷排上的风扇",
     choose: "选择一个风扇组",
     radiatorFan: "{name}：{speeds}",
-    radiatorHint: "这会告诉应用哪些风扇为冷却液散热。散热测试和面向 AI 的导出会用到它。该风扇组仍使用上方自己的设置。",
+    radiatorHint: "这会告诉应用哪些风扇为冷却液散热。风扇校准和面向 AI 的导出会用到它。该风扇组仍使用上方自己的设置。",
   },
   groupCard: {
     fanCount: "{count} 个风扇",
