@@ -61,6 +61,9 @@ Windows yet.
 
 - **Fan curves.** Drag points on a chart or type exact temperatures and speeds. Give each
   port or fan its own Curve, Fixed or Off mode.
+- **Cooling modes (experimental).** Tests measure how well each fan group cools and how
+  loud it is, then suggest Quiet, Balanced, Performance and Full modes for your PC. Added
+  by this port; see [docs/cooling-modes.md](docs/cooling-modes.md).
 - **AIO coolers.** Control pump and radiator fan speeds, and choose the sensor readouts,
   theme and colors shown on AIO screens.
 - **LCD screens.** Show images, GIFs, videos, solid colors, sensor gauges or custom
@@ -140,6 +143,7 @@ The state of each feature on the test machine:
 | Temperature-driven fan curves | Work on the wireless fan groups |
 | A temperature sensor per fan group | Added in 1.4.1-Win. Not yet tested |
 | AIO pump on its own curve | Works on the HydroShift LCD AIO. Fixed speed and motherboard sync are not yet tested |
+| Cooling modes and fan tests | Experimental. The Sound test has run on the test machine. Tests planned for a later time, the Enhanced sound test and deleting results have not yet run there from start to finish; see [docs/cooling-modes.md](docs/cooling-modes.md) |
 | Motherboard temperatures | Work on the MSI MAG X870E Tomahawk WiFi. Other boards are read only after you turn on a setting; see [docs/windows-sensors.md](docs/windows-sensors.md) |
 | Drive temperatures | Listed for NVMe drives |
 | Intel CPU temperature | Added in 1.4.1-Win. Not yet tested on Intel hardware |
