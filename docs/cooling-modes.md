@@ -41,8 +41,8 @@ fans follow the temperature. The card shows it under the mode.
 
 ## The steps
 
-1. **Run a calibration**, one part at a time. Version 1.4.1-Win.2 still calls each
-   part a test.
+1. **Run a calibration**, one part at a time. Versions before 1.4.1-Win.3 call
+   each part a test.
 2. **Describe your PC**: fan models, which way each group blows, where it
    sits, what is in the way of the air, and what you want from each mode.
    With several intake groups and several exhaust groups, do this before the

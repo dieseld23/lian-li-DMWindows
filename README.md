@@ -317,10 +317,9 @@ Fans and CPU, or of Quick, the app offers **Quiet**, **Balanced**,
 **Performance** and **Full** modes, with the loudness and temperatures it
 expects from each. The other parts improve or check them.
 
-**Newer than the latest release.** The Modes part, running each group fast by
-itself at full load, and bringing back deleted results are in the source but
-not in 1.4.1-Win.2, whose buttons also still call each part a test. To use
-them, [build from source](#building).
+**New in 1.4.1-Win.3.** The Modes part, running each group fast by itself at
+full load, and bringing back deleted results. Earlier versions also call each
+part a test.
 
 - **A mode is ordinary fan curves.** Choosing one writes curves named after
   the mode and the group, such as `Quiet: Rear Fans`, which you can inspect and
