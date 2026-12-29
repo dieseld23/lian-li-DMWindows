@@ -41,6 +41,7 @@ setting.
 **Contents:** [Why a Windows port](#why-a-windows-port) · [What it does](#what-it-does) ·
 [Supported devices](#supported-devices) · [What works on Windows](#what-works-on-windows) ·
 [Requirements](#requirements) · [Installing](#installing) · [Building](#building) · [Running](#running) ·
+[Cooling modes and fan tests](#cooling-modes-and-fan-tests) ·
 [Cooling safety](#cooling-safety) · [Security](#security) ·
 [Differences from the Linux app](#differences-from-the-linux-app) · [Credits](#credits)
 
@@ -63,7 +64,7 @@ Windows yet.
   port or fan its own Curve, Fixed or Off mode.
 - **Cooling modes (experimental).** Tests measure how well each fan group cools and how
   loud it is, then suggest Quiet, Balanced, Performance and Full modes for your PC. Added
-  by this port; see [docs/cooling-modes.md](docs/cooling-modes.md).
+  by this port; see [Cooling modes and fan tests](#cooling-modes-and-fan-tests).
 - **AIO coolers.** Control pump and radiator fan speeds, and choose the sensor readouts,
   theme and colors shown on AIO screens.
 - **LCD screens.** Show images, GIFs, videos, solid colors, sensor gauges or custom
@@ -284,6 +285,54 @@ applying your saved settings. Minimizing it sends it to the notification area,
 and clicking the tray icon brings it back. Under Settings, **Run at startup**
 opens the app when you sign in, and **Start minimized** opens it hidden in the
 notification area.
+
+## Cooling modes and fan tests
+
+> **Experimental.** This feature was added by this port. The tests and the
+> modes they suggest may still change, and some parts have not yet run on real
+> hardware. Check your temperatures after choosing a mode.
+
+Instead of drawing fan curves by hand, you can let the app measure your PC.
+The **Cooling modes** card on the **Fans** page runs tests that learn how well
+each fan group cools and how loud it is. Each test runs separately:
+
+| Test | What it does | About how long |
+|---|---|---|
+| Quick | All groups together at a few speeds, a short listen, and the CPU at full load. Gives a first set of modes, or a check-up after a full test | A little over 10 minutes |
+| Fans and CPU | Finds each group's slowest reliable speed, then loads the CPU at several levels with different combinations of fan speeds | A little over 2 hours with three fan groups |
+| Pump | Runs a pump this app controls at full, middle and minimum speed, under load and at idle | About 50 minutes |
+| Sound | Listens through a microphone while every fan, each group and the pump run through their speeds, and finds whines and resonances. Windows only | About 25 minutes, or about an hour as the Enhanced test |
+| Game | Measures fan speeds while a game or benchmark that you start is running. Needs you at the PC, and an NVIDIA card | The card shows an estimate before you start |
+
+From the results the app offers **Quiet**, **Balanced**, **Performance** and
+**Full** modes, with the loudness and temperatures it expects from each.
+
+- **A mode is ordinary fan curves.** Choosing one writes curves named after
+  the mode and the group, such as `Quiet: Rear Fans`, which you can inspect and
+  edit. A curve you made yourself is never replaced. Nothing changes during a
+  test; your fan settings change only when you choose a mode.
+- **Tests can run while you are away.** Plan every test except Game for a set
+  time or for as soon as nobody is using the PC. The app has to stay open; in
+  the tray is enough.
+- **Findings** list what the tests showed, such as a fan that turns much
+  slower than its neighbors or a speed above which more noise buys almost no
+  cooling. A test's results can be deleted.
+- **The Sound test draws what each part sounds like** across its speeds. Its
+  Enhanced form holds steady speeds for a sharper picture and keeps its
+  recordings on your PC. No audio is sent anywhere.
+- **An AI can suggest better modes.** This is optional. The app exports the
+  measurements to a folder, you give it to an AI yourself, and the app checks
+  the answer against its own safety rules before offering it. A **Gaming**
+  mode comes only from such an answer.
+- **The tests watch the temperatures.** A step ends early and fans go to full
+  speed if the CPU reaches 90 °C, the graphics card 83 °C or the liquid 48 °C,
+  and a test stops if the app closes or a fan group disappears.
+
+A test loads the CPU with the fans slowed, so it will not start unless the
+daemon can read the CPU temperature. On Windows that means the daemon running
+as the service, with PawnIO installed.
+
+The full guide is [docs/cooling-modes.md](docs/cooling-modes.md).
 
 ## Cooling safety
 
