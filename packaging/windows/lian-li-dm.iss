@@ -98,6 +98,11 @@ Filename: "{#PawnIoUrl}"; Description: "{cm:OpenPawnIo}"; Flags: nowait postinst
 [Code]
 const
   ServicesKey = 'SYSTEM\CurrentControlSet\Services\';
+  { Above the codes Setup itself returns. }
+  ServiceNotStartedExitCode = 20;
+
+var
+  ServiceNotStarted: Boolean;
 
 function ServiceRegistered(const Name: String): Boolean;
 begin
@@ -212,7 +217,18 @@ begin
   if WizardIsTaskSelected('lconnectmanual') then
     Arguments := Arguments + ' -VendorServicesManual';
   if not RunServiceScript(ExpandConstant('{app}\scripts\install-service.ps1'), Arguments, Failure) then
+  begin
+    ServiceNotStarted := True;
     SuppressibleMsgBox(FmtMessage(CustomMessage('RegisterFailed'), [Failure]), mbError, MB_OK, IDOK);
+  end;
+end;
+
+{ A silent install shows no message, so its exit code has to say that nothing controls the devices. }
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := 0;
+  if ServiceNotStarted then
+    Result := ServiceNotStartedExitCode;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
