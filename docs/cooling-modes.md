@@ -1,10 +1,12 @@
 # Cooling modes
 
-This feature is experimental: the tests, planning them and the suggested modes
-may still change, and results can be off on some PCs.
+This feature is experimental: the fan calibration, planning it and the suggested
+modes may still change, and results can be off on some PCs. People are needed to
+try it on other PCs, with and without AI; the
+[readme](../README.md#help-wanted-try-it-with-and-without-ai) says how.
 
 Cooling modes are fan settings measured for your PC instead of drawn by hand.
-A test learns how well each fan group cools and how loud it is at several
+Fan calibration learns how well each fan group cools and how loud it is at several
 loads. The app then offers modes on the **Fans** page:
 
 | Mode | What it does |
@@ -13,22 +15,22 @@ loads. The app then offers modes on the **Fans** page:
 | Balanced | The middle between Quiet and Performance |
 | Gaming | For long, steady graphics load. Comes only from an AI's answer |
 | Performance | Speeds fans up early, so the PC is cool before a heavy load has built up. Not really quiet |
-| Full | Every tested group, and a tested pump, at 100% |
+| Full | Every calibrated group, and a calibrated pump, at 100% |
 
 The app works out its own modes from fixed rules. For better ones, export the
 measurements, give them to an AI, and import its answer.
 
 Choosing a mode writes ordinary fan curves named after the mode and the group,
-such as `Quiet: Rear Fans`, and points the tested groups at them. Curves from an
+such as `Quiet: Rear Fans`, and points the calibrated groups at them. Curves from an
 AI's answer end in `(AI)`. A curve you made yourself is never replaced or
 removed, even one with such a name. The group
-names come from **Describe your PC**. If the pump was tested, the mode can
+names come from **Describe your PC**. If the pump was calibrated, the mode can
 also set the pump's own curve. You can inspect and edit these like any other
 curve. Editing one, or changing a group's speed, simply means no mode is shown
 as selected any more.
 
 A fan group often cools more than the CPU: the power stages beside it, the
-chipset, a drive. The test records those temperatures too and works out which
+chipset, a drive. The calibration records those temperatures too and works out which
 group each one depends on. A mode lets that group answer to them as well as
 to the CPU, so it speeds up for whichever needs more. While those parts are
 cool they ask for nothing. In the curve editor they are listed under **Also
@@ -39,7 +41,8 @@ fans follow the temperature. The card shows it under the mode.
 
 ## The steps
 
-1. **Run a test**, one part at a time.
+1. **Run a calibration**, one part at a time. Version 1.4.1-Win.2 still calls each
+   part a test.
 2. **Describe your PC**: fan models, which way each group blows, where it
    sits, what is in the way of the air, and what you want from each mode.
    With several intake groups and several exhaust groups, do this before the
@@ -50,14 +53,14 @@ fans follow the temperature. The card shows it under the mode.
 
 Steps 2 to 5 are optional.
 
-## Before you start a test
+## Before you start a calibration
 
-- **The daemon must be able to read the CPU temperature.** The test loads
+- **The daemon must be able to read the CPU temperature.** The calibration loads
   the CPU with fans slowed, so it refuses to start without it. On Windows
   that means the daemon running as the service or as administrator.
-- **Keep the app running for the whole test.** You can minimize it. If the app
-  closes, the daemon stops the test and restores your settings.
-- **Close heavy programs, and leave the PC alone.** The test measures an idle
+- **Keep the app running for the whole calibration.** You can minimize it. If the app
+  closes, the daemon stops the calibration and restores your settings.
+- **Close heavy programs, and leave the PC alone.** The calibration measures an idle
   baseline first.
 - **Room temperature** is optional, before and after each part. Nothing in the
   PC measures it.
@@ -79,25 +82,25 @@ may run for more than three hours.
 
 The graphics card is not loaded.
 
-- **With no full test yet**, it gives you a first set of modes. All groups
+- **With no full calibration yet**, it gives you a first set of modes. All groups
   change speed together, so it cannot tell which one cools what, and its
   modes treat them alike.
-- **After a full test**, it is a check-up. It says whether the PC still cools
+- **After a full calibration**, it is a check-up. It says whether the PC still cools
   as well or reached a limit it did not reach then, names a fan that no longer
   turns, raises a slowest speed at which a fan stops, and adds how loud each
-  group is if the full test never listened. The full test's measurements stay.
+  group is if the full calibration never listened. The full calibration's measurements stay.
   Ten minutes show a clear change, not a small one. If a slowest speed was
   raised, choose your mode again to use it.
 
 A later Fans and CPU part replaces it.
 
-## The parts of the test
+## The parts of the calibration
 
 The best order is Sound, Fans and CPU, Pump, and then Modes. Knowing the noise
 of each speed first makes the modes better, and Modes tries the result.
 
 **Fans and CPU** runs by itself. With three fan groups and no liquid
-temperature it takes a little over two hours.
+temperature it takes about two and a half hours.
 
 1. Baseline: fans at full speed with the PC idle.
 2. Minimum speed: each group is slowed to the lowest speed it accepts. If a
@@ -112,7 +115,7 @@ temperature it takes a little over two hours.
 5. Medium and light CPU load, which is what a PC spends its day at. Each ends
    with the speeds it began with, because the air going into a PC can change
    by a few degrees meanwhile and would otherwise pass for the fans' doing. The
-   very slowest speed is only tried if no Sound test has said how fast the
+   very slowest speed is only tried if no Sound calibration has said how fast the
    fans can turn unheard.
 6. Intakes fast with exhausts slow, then the reverse, if there are at least two
    groups each way.
@@ -129,7 +132,7 @@ load, at full and minimum speed under medium load, and at idle. It takes about 5
 
 **Sound** runs by itself with nothing loaded, and needs a microphone. It takes
 about 25 minutes with three fan groups, or about an hour as the **Enhanced**
-test described below. It needs no other part, but noise alone
+calibration described below. It needs no other part, but noise alone
 makes no modes: run Fans and CPU or Quick as well, before or after.
 
 1. It listens to the PC with everything at its slowest. That is the reference.
@@ -140,7 +143,7 @@ makes no modes: run Fans and CPU or Quick as well, before or after.
 3. It plays the speeds that Quiet, Balanced and Performance use at 55 and at
    75 °C and under full load, and tells how loud they are.
 4. It sends each group from a slow speed to a fast one at once. Some fans get
-   louder on the way than they are once there. If one does, the test tries
+   louder on the way than they are once there. If one does, the calibration tries
    slower and slower ramps, and Quiet and Balanced use the fastest quiet one.
 
 - **A noise in the room** is heard on the way up or on the way down, but not on
@@ -153,7 +156,7 @@ makes no modes: run Fans and CPU or Quick as well, before or after.
   and the speed of everything.
 - **An AI can look for a bad fan** in the export: one that is out of balance,
   short of air or has a worn bearing often sounds unlike its neighbors.
-- **You can stop it.** Finished pieces are kept, and the next Sound test within
+- **You can stop it.** Finished pieces are kept, and the next Sound calibration within
   a day goes on from there if the microphone and its level are the same.
 - **A fan that never reports its speed** while it runs alone is tried again, at
   most twice. If its reports still stay away it is shown as not heard, because
@@ -164,9 +167,9 @@ makes no modes: run Fans and CPU or Quick as well, before or after.
   helps, Quiet and Balanced keep them at slightly different speeds.
 - **The graphics card's fans** can be listened to as well. This is off unless
   you tick it, and is offered for a PC with one NVIDIA card on Windows. The app
-  sets the card's fans for about a minute, or about four in the enhanced test, never slower than the driver allows,
+  sets the card's fans for about a minute, or about four in the enhanced calibration, never slower than the driver allows,
   and only while the card is under 60 °C and idle. It then gives them back and
-  checks that the card took them. If it did not, the test ends, the app keeps
+  checks that the card took them. If it did not, the calibration ends, the app keeps
   trying with the fans at full speed, and it says so. If that message stays,
   restart the PC before you load the card. No mode ever controls the card's fans.
 
@@ -183,7 +186,7 @@ fan by itself at steady speeds and listens to each for 20 seconds. Nothing
 changes speed meanwhile, so pitches are sharp instead of smeared. Where a group
 got much louder from one speed to the next, or a speed was uncertain, those
 speeds are held too, and what they give replaces the uncertain figure. If a Normal
-test finished within the last week, with the same fans and microphone, only
+calibration finished within the last week, with the same fans and microphone, only
 this part is added to it.
 
 - **Close look** shows those speeds. **Filter out the hiss** takes away what
@@ -196,7 +199,7 @@ this part is added to it.
 - Single fans are compared at a speed they were held at. Without that, they are
   compared only if all of them got to the same speed.
 - The recordings are kept on this PC, in the app's own data folder, so anything
-  said in the room meanwhile is on them. Those of the last three tests stay.
+  said in the room meanwhile is on them. Those of the last three calibrations stay.
   **Open the recordings** shows them.
 
 It stops at once if the microphone hears no difference between slow and fast
@@ -223,37 +226,37 @@ A part can be run again by itself. Running Fans and CPU with different fans
 drops the other parts, because they no longer describe the PC. An imported
 answer is checked again against the new measurements.
 
-Nothing is saved to your fan settings during a test. They change only when you
+Nothing is saved to your fan settings during a calibration. They change only when you
 choose a mode afterwards.
 
-## Running tests while you are away
+## Calibrating while you are away
 
-Under **Run a test**, **Run tests while I'm away** plans Sound, Fans and CPU,
+Under **Run a calibration**, **Calibrate while I'm away** plans Sound, Fans and CPU,
 Pump, Modes and Quick, in that order whatever order you pick them in. The Game part
 needs someone to start the game, so it is not offered.
 
 - They start as soon as you are away, or at a time you set. In both cases each
-  test waits until nobody has used the mouse or keyboard for five minutes and
+  calibration waits until nobody has used the mouse or keyboard for five minutes and
   the CPU has been quiet for one. After twelve hours without that the app gives
   up.
-- Between two tests the PC gets two minutes to cool down. A test that fails does
+- Between two calibrations the PC gets two minutes to cool down. A calibration that fails does
   not stop the ones after it. Cancelling one does.
 - The app has to be running. It may be minimized or in the tray. If it is
   closed or the PC restarts, the plan is kept and goes on once the app is open
   again. A time that passed less than twelve hours ago is caught up on; an older
   one is shown as missed.
-- A test that was cut off is started once more. Sound goes on where it stopped,
+- A calibration that was cut off is started once more. Sound goes on where it stopped,
   the others begin anew. If it is cut off again, it is left alone.
-- The PC does not go to sleep by itself while tests are planned or running.
-- The card shows how each test went when you are back, and **Findings** lists
+- The PC does not go to sleep by itself while calibrations are planned or running.
+- The card shows how each calibration went when you are back, and **Findings** lists
   what each one found, with its date.
 
 ## Deleting results
 
-**Findings** has a **Delete** button at each test and one for all of them. The
+**Findings** has a **Delete** button at each calibration and one for all of them. The
 modes are worked out again from what is left, and there are none without Fans
-and CPU or Quick. **Bring back deleted tests** undoes it, until the same test has
-been run again or the fans have changed. Deleting the Sound test deletes the
+and CPU or Quick. **Bring back deleted calibrations** undoes it, until the same calibration has
+been run again or the fans have changed. Deleting the Sound calibration deletes the
 recordings for good, and deleting everything also removes an imported answer. The fans keep the settings they have at that moment.
 
 ## Listening with a microphone
@@ -272,10 +275,10 @@ add it up for every fan speed that was held in the other parts.
   the app is open, press **Refresh** to see it in the list.
 - Choose the real microphone, not a program such as a headset's sound mixer.
   Those remove steady noise, which is what a fan makes.
-- Once you start testing, leave the level and any microphone boost alone.
+- Once you start calibrating, leave the level and any microphone boost alone.
 - Keep it about half a meter from the case, not resting on it, and in the same
   place for every part. Keep the room quiet.
-- Only loudness and tone figures are kept, except in the enhanced Sound test,
+- Only loudness and tone figures are kept, except in the enhanced Sound calibration,
   which also saves what it recorded. No audio is sent anywhere or exported.
 - If the room is too noisy, the app says so. Measurements it is not sure of are
   marked, and loudness it could not measure is estimated from fan speed.
@@ -310,11 +313,11 @@ An answer is never trusted. Whatever it says:
 - A curve that follows the CPU runs its fans at 40% or more from 70 °C and at
   60% or more from 80 °C. One that follows the graphics card runs at 50% from
   75 °C and 100% from 83 °C.
-- From 60 °C up, no curve is slower than the slowest speed the test held at
+- From 60 °C up, no curve is slower than the slowest speed the calibration held at
   that temperature.
 - The fans the CPU depends on, and the pump, follow the CPU or its liquid.
   Those are the fans you said sit on the CPU cooler's radiator, or else the
-  ones that cooled it most in the test.
+  ones that cooled it most in the calibration.
 - No response setting is slow enough to leave fans slow for more than about 90
   seconds after a load starts.
 - A mode that breaks the first of those two rules, leaves out a group, or
@@ -327,23 +330,23 @@ your PC until you choose a mode. **Use the app's own modes** drops the import.
 
 - A step ends early and fans go to full speed if the CPU reaches 90 °C, the
   graphics card 83 °C or the liquid 48 °C.
-- The whole test stops at 94 °C, 86 °C or 52 °C, if a fan group disappears,
+- The whole calibration stops at 94 °C, 86 °C or 52 °C, if a fan group disappears,
   if the app stops responding, or if the PC goes to sleep. Outside the
   full-speed baseline it also stops if a temperature goes five seconds
   without reporting.
-- Whenever a test with CPU or graphics load stops, fans run at full speed until
-  the PC is about as cool as before the test: within 5 °C of where it began, and
+- Whenever a calibration with CPU or graphics load stops, fans run at full speed until
+  the PC is about as cool as before the calibration: within 5 °C of where it began, and
   never above 60 °C for the CPU, 55 °C for the graphics card or 40 °C for the
   liquid. That often takes seconds. After three minutes your saved settings
-  return in any case. A Sound test loads nothing, so a cancelled one gives your
+  return in any case. A Sound calibration loads nothing, so a cancelled one gives your
   settings back at once.
-- If the daemon itself is stopped during a test, the last thing it tells the
+- If the daemon itself is stopped during a calibration, the last thing it tells the
   fans and the pump is to run at full speed.
 - **A pump this app controls** is held at full speed during the Fans and CPU
   and Game parts, so that its own changes are not mistaken for an effect of
   the fans. While the app listens to the fans with nothing loaded, the pump
   runs at its slowest. It never stops, and it goes to full speed whenever a
-  test is cut short. A pump on motherboard sync or **Device** mode is left
+  calibration is cut short. A pump on motherboard sync or **Device** mode is left
   alone, and so are fans plugged into the liquid cooler's own header.
 - Under load, fans never go below the slowest speed at which every fan in the
   group was seen spinning.
@@ -351,13 +354,13 @@ your PC until you choose a mode. **Use the app's own modes** drops the import.
   about the speed it was found at.
 - A wired group on motherboard sync is not tuned and stays with the
   motherboard.
-- **Do not stop the daemon during a test.** The app stops the CPU load at
-  once, but the fans keep their last test speed until their own firmware
+- **Do not stop the daemon during a calibration.** The app stops the CPU load at
+  once, but the fans keep their last calibration speed until their own firmware
   takes over a few minutes later.
 
 While a cooling mode is in use, the daemon also watches the motherboard's
 power stages, the chipset and the drives, where it can read them. A CPU curve
-cannot see those. If one gets hot, every tested group speeds up until it has
+cannot see those. If one gets hot, every calibrated group speeds up until it has
 cooled by 5 °C.
 
 ## Reading the results
@@ -371,7 +374,7 @@ gaming. An imported mode shows the AI's explanation instead.
 much slower than its neighbours, a group that makes no measurable difference,
 or a speed above which more noise buys almost no cooling.
 
-The predictions assume the room temperature of the day you ran the test. In a
+The predictions assume the room temperature of the day you ran the calibration. In a
 warmer room every mode runs a little faster.
 
 ## How a curve responds
@@ -392,7 +395,7 @@ Whatever the setting, a reading that stays hot for three seconds is acted on
 at once, and a channel that loses its reading runs at full speed as before.
 
 A cooling mode writes its curves with a response of its own: Quiet starts
-from Smooth, Balanced from the setting of that name, Performance from Fast. Where the test
+from Smooth, Balanced from the setting of that name, Performance from Fast. Where the calibration
 recorded the load switching on and off, each mode's response is then chosen by
 replaying that recording: the calmest one that still brings the fans up in
 time under a steady load. The line under the results table says how often the
@@ -403,11 +406,11 @@ they would have with none.
 
 Pick any speed or curve for a group on the Fans page, and for the pump on its
 own page, as before. A mode's curves can be deleted once no group uses them.
-Run the test again after changing fans, the case, or the cooler.
+Run the calibration again after changing fans, the case, or the cooler.
 
 ## Limits of this version
 
-- The Game part needs an NVIDIA card, because the test has to see the card's
+- The Game part needs an NVIDIA card, because the calibration has to see the card's
   load to know a game is running.
 - A curve follows one sensor. If an answer gives a group more than one, the
   app keeps the one that cools most when hot and says which it left out.

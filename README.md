@@ -9,7 +9,7 @@
   Fan speed control, RGB/LED effects, LCD streaming, and sensor gauges for Lian Li devices, without L-Connect.
 </p>
 
-> **Status: alpha.** Windows releases are on the
+> **Status: beta.** Windows releases are on the
 > [Releases page](https://github.com/dieseld23/lian-li-DMWindows/releases).
 > This is the same app as
 > [sgtaziz/lian-li-linux](https://github.com/sgtaziz/lian-li-linux), ported to
@@ -35,13 +35,13 @@
 </table>
 
 Screenshots are from the original Linux app and use sample devices. The Windows
-interface is the same, and follows your Windows accent color and light or dark
-setting.
+interface looks the same apart from what this port adds, such as cooling modes,
+and follows your Windows accent color and light or dark setting.
 
 **Contents:** [Why a Windows port](#why-a-windows-port) · [What it does](#what-it-does) ·
 [Supported devices](#supported-devices) · [What works on Windows](#what-works-on-windows) ·
 [Requirements](#requirements) · [Installing](#installing) · [Building](#building) · [Running](#running) ·
-[Cooling modes and fan tests](#cooling-modes-and-fan-tests) ·
+[Cooling modes and fan calibration](#cooling-modes-and-fan-calibration) ·
 [Cooling safety](#cooling-safety) · [Security](#security) ·
 [Differences from the Linux app](#differences-from-the-linux-app) · [Credits](#credits)
 
@@ -50,21 +50,23 @@ setting.
 L-Connect 3 is heavy for what it does. On the test machine it used about
 430 MB of memory across three background processes and 2.9 GB on disk. In the
 same machine's first hardware run, this port's background daemon used 23 MB
-and about 2% of one CPU core with debug logging on.
+and about 2% of one CPU core with debug logging on. In everyday use, driving
+four LCD screens, it takes about 50 MB.
 
 The port keeps the original design: a small background daemon owns the
 hardware, and the app window is an optional client that can be closed.
 
 ## What it does
 
-These are the original app's features. Not all of them have been tried on
-Windows yet.
+These are the original app's features, unless noted. Not all of them have been
+tried on Windows yet.
 
 - **Fan curves.** Drag points on a chart or type exact temperatures and speeds. Give each
   port or fan its own Curve, Fixed or Off mode.
-- **Cooling modes (experimental).** Tests measure how well each fan group cools and how
-  loud it is, then suggest Quiet, Balanced, Performance and Full modes for your PC. Added
-  by this port; see [Cooling modes and fan tests](#cooling-modes-and-fan-tests).
+- **Cooling modes (experimental).** Fan calibration measures how well each fan
+  group cools and how loud it is, then suggests Quiet, Balanced, Performance and Full modes for your PC. Added
+  by this port, and people are needed to try it; see
+  [Cooling modes and fan calibration](#cooling-modes-and-fan-calibration).
 - **AIO coolers.** Control pump and radiator fan speeds, and choose the sensor readouts,
   theme and colors shown on AIO screens.
 - **LCD screens.** Show images, GIFs, videos, solid colors, sensor gauges or custom
@@ -144,17 +146,17 @@ The state of each feature on the test machine:
 | Temperature-driven fan curves | Work on the wireless fan groups |
 | A temperature sensor per fan group | Added in 1.4.1-Win. Not yet tested |
 | AIO pump on its own curve | Works on the HydroShift LCD AIO. Fixed speed and motherboard sync are not yet tested |
-| Cooling modes and fan tests | Experimental. The Sound test has run on the test machine. Tests planned for a later time, the Enhanced sound test and deleting results have not yet run there from start to finish; see [docs/cooling-modes.md](docs/cooling-modes.md) |
+| Cooling modes and fan calibration | Experimental. The Quick, Fans and CPU, Pump and normal Sound calibrations have run from start to finish on the test machine, and planned ones started there by themselves. Modes has run there once, without a microphone. Enhanced sound and Game have not yet run to the end. See [Cooling modes and fan calibration](#cooling-modes-and-fan-calibration) |
 | Motherboard temperatures | Work on the MSI MAG X870E Tomahawk WiFi. Other boards are read only after you turn on a setting; see [docs/windows-sensors.md](docs/windows-sensors.md) |
 | Drive temperatures | Listed for NVMe drives |
 | Intel CPU temperature | Added in 1.4.1-Win. Not yet tested on Intel hardware |
-| LCD images, video and sensor gauges | Reported working on the HydroShift LCD AIO screen and the TL Wireless LCD fan screens. Custom templates are not yet tested |
+| LCD images, video and sensor gauges | Reported working on the HydroShift LCD AIO screen and the TL Wireless LCD fan screens. Of the custom templates, only the built-in Ring has been shown on a screen |
 | Built-in LCD templates | 15 ready-made templates, added from **Built-in templates** on the LCD page. The daemon draws all of them with live readings. Ring was added in the app and shown on the HydroShift screen; the others are not yet tried on a screen |
 | LCD pixel cleaner | Runs on the HydroShift LCD AIO |
 | Lighting effects | Reported working on the wireless fan groups. Not every effect was tried |
 | OpenRGB SDK server | Reported working on the test machine |
 | Running as a Windows service | Works. Starting at boot is configured but not yet confirmed after a restart |
-| Setup program | In [Releases](https://github.com/dieseld23/lian-li-DMWindows/releases). Installing, updating in place and uninstalling were tested in Windows Sandbox, without devices attached |
+| Setup program | In [Releases](https://github.com/dieseld23/lian-li-DMWindows/releases). Installing, updating in place and uninstalling were tested in Windows Sandbox, without devices attached. The 1.4.1-Win setup file also updated the test machine in place; the current one has not been run on a PC with devices |
 | Motherboard fan-header sync | Not available yet |
 | LCD template catalog downloads | Not available yet |
 | Using a screen as an extra monitor (Desktop mode) | Not available on Windows |
@@ -174,7 +176,8 @@ A fuller list, including known gaps, is in
   it. A build from source needs the FFmpeg shared libraries on `PATH`.
 - **[PawnIO](https://pawnio.eu)** if you want CPU or motherboard
   temperatures. It is a signed kernel driver that this project does not
-  bundle. Without it, fan curves can still follow the GPU or a drive.
+  bundle. Without it, fan curves can still follow an NVIDIA graphics card or
+  a drive, but fan calibration does not start.
 
 No driver change is needed for the devices themselves. Windows already binds
 them to WinUSB or its HID driver.
@@ -241,7 +244,8 @@ then open the app:
 
 Started this way the daemon keeps its settings in `%APPDATA%\lianli` and
 cannot read the CPU temperature. Press Ctrl+C in its terminal to stop it. The
-fans then fall back to their own default behaviour.
+fans hold their last speed at first and fall back to their own default within
+some minutes.
 
 **To build a setup program**, install [Inno Setup 6](https://jrsoftware.org/isinfo.php)
 and run:
@@ -280,70 +284,103 @@ console daemon. Run the script again to update an installation, and use
 The service keeps its settings and logs in `%ProgramData%\lianli`, which only
 administrators can open. It can read the CPU temperature.
 
-**The app window** is optional. Closing it exits the app; the daemon keeps
-applying your saved settings. Minimizing it sends it to the notification area,
-and clicking the tray icon brings it back. Under Settings, **Run at startup**
+**The app window** is optional; the daemon keeps applying your saved settings
+without it. Closing or minimizing the window hides it in the notification area,
+and clicking the tray icon brings it back. To exit, choose **Quit** in the tray
+icon's menu, or turn off **Keep running in the tray when closed** under
+Settings so that closing the window exits the app. Also there, **Run at startup**
 opens the app when you sign in, and **Start minimized** opens it hidden in the
 notification area.
 
-## Cooling modes and fan tests
+## Cooling modes and fan calibration
 
-> **Experimental.** This feature was added by this port. The tests and the
-> modes they suggest may still change, and some parts have not yet run on real
+> **Experimental.** This feature was added by this port. The calibration and
+> the modes it suggests may still change, and some parts have not yet run on real
 > hardware. Check your temperatures after choosing a mode.
 
-Instead of drawing fan curves by hand, you can let the app measure your PC.
-The **Cooling modes** card on the **Fans** page runs tests that learn how well
-each fan group cools and how loud it is. Each test runs separately:
+Instead of drawing fan curves by hand, you can let the app calibrate your fans.
+The **Cooling modes** card on the **Fans** page measures how well each fan group
+cools and how loud it is. The calibration has several parts that run separately.
+The times are for a PC with three fan groups and a pump:
 
-| Test | What it does | About how long |
+| Part | What it does | About how long |
 |---|---|---|
-| Quick | All groups together at a few speeds, a short listen, and the CPU at full load. Gives a first set of modes, or a check-up after a full test | A little over 10 minutes |
-| Fans and CPU | Finds each group's slowest reliable speed, then loads the CPU at several levels with different combinations of fan speeds | A little over 2 hours with three fan groups |
-| Pump | Runs a pump this app controls at full, middle and minimum speed, under load and at idle | About 50 minutes |
-| Sound | Listens through a microphone while every fan, each group and the pump run through their speeds, and finds whines and resonances. Windows only | About 25 minutes, or about an hour as the Enhanced test |
+| Quick | All groups together at a few speeds, a short listen, and the CPU at full load. Gives a first set of modes, or a check-up after a full calibration | A little over 10 minutes |
+| Fans and CPU | Finds each group's slowest reliable speed, then loads the CPU at several levels. At full load each group in turn runs fast while the others are slow, which shows what it cools | About 2½ hours |
+| Pump | Runs a pump this app controls at full, middle and minimum speed under full load, at full and minimum speed under medium load, and at idle | 40 minutes to an hour |
+| Sound | Listens through a microphone while every fan, each group and the pump run through their speeds, and finds whines and resonances. Windows only | About 25 minutes, or about an hour as Enhanced |
+| Modes | Runs each mode on offer at full and at medium CPU load and shows the temperature, the CPU power it gave up and, with a microphone, its loudness beside what the app had predicted | About 50 minutes with three modes |
 | Game | Measures fan speeds while a game or benchmark that you start is running. Needs you at the PC, and an NVIDIA card | The card shows an estimate before you start |
 
-From the results the app offers **Quiet**, **Balanced**, **Performance** and
-**Full** modes, with the loudness and temperatures it expects from each.
+The best order is Sound, Fans and CPU, Pump and then Modes. From the results of
+Fans and CPU, or of Quick, the app offers **Quiet**, **Balanced**,
+**Performance** and **Full** modes, with the loudness and temperatures it
+expects from each. The other parts improve or check them.
+
+**Newer than the latest release.** The Modes part, running each group fast by
+itself at full load, and bringing back deleted results are in the source but
+not in 1.4.1-Win.2, whose buttons also still call each part a test. To use
+them, [build from source](#building).
 
 - **A mode is ordinary fan curves.** Choosing one writes curves named after
   the mode and the group, such as `Quiet: Rear Fans`, which you can inspect and
-  edit. A curve you made yourself is never replaced. Nothing changes during a
-  test; your fan settings change only when you choose a mode.
-- **Tests can run while you are away.** Plan every test except Game for a set
+  edit. A curve you made yourself is never replaced. The fans change speed
+  during a calibration, but your saved settings change only when you choose a mode.
+- **Calibration can run while you are away.** Plan every part except Game for a set
   time or for as soon as nobody is using the PC. The app has to stay open; in
   the tray is enough.
-- **Findings** list what the tests showed, such as a fan that turns much
+- **Findings** list what the calibration showed, such as a fan that turns much
   slower than its neighbors or a speed above which more noise buys almost no
-  cooling. A test's results can be deleted.
-- **The Sound test draws what each part sounds like** across its speeds. Its
+  cooling. A part's results can be deleted, and brought back until that part
+  is run again or the fans change. Deleted sound recordings do not come back.
+- **The Sound part draws what each part sounds like** across its speeds. Its
   Enhanced form holds steady speeds for a sharper picture and keeps its
   recordings on your PC. No audio is sent anywhere.
 - **An AI can suggest better modes.** This is optional. The app exports the
   measurements to a folder, you give it to an AI yourself, and the app checks
   the answer against its own safety rules before offering it. A **Gaming**
   mode comes only from such an answer.
-- **The tests watch the temperatures.** A step ends early and fans go to full
-  speed if the CPU reaches 90 °C, the graphics card 83 °C or the liquid 48 °C,
-  and a test stops if the app closes or a fan group disappears.
+- **The calibration watches the temperatures.** A step ends early and fans go to full
+  speed if the CPU reaches 90 °C, the graphics card 83 °C or the liquid 48 °C.
+  The whole calibration stops at 94, 86 or 52 °C, or if the app closes or a fan group
+  disappears.
 
-A test loads the CPU with the fans slowed, so it will not start unless the
+The calibration loads the CPU with the fans slowed, so it will not start unless the
 daemon can read the CPU temperature. On Windows that means the daemon running
 as the service, with PawnIO installed.
 
 The full guide is [docs/cooling-modes.md](docs/cooling-modes.md).
+
+### Help wanted: try it with and without AI
+
+So far this has run on one PC. It needs people with other fans, coolers and
+cases to try what it can do, both ways:
+
+- **Without AI.** Run Quick, or Fans and CPU, then choose one of the modes the
+  app works out by itself.
+- **With AI.** Export the measurements, give them to an AI of your choice,
+  import its answer, and compare its modes with the app's own.
+
+Then [open an issue](https://github.com/dieseld23/lian-li-DMWindows/issues) and
+say which fans, cooler and CPU you have, how quiet and how warm each mode was,
+which AI you used, if any, and what went wrong. The exported folder leaves out
+device addresses, serial numbers and drive models, but it contains what you
+typed into the description of your PC, so read that before you attach it.
 
 ## Cooling safety
 
 Fans and pumps on a software curve need a working temperature reading. If readings
 stop for five seconds, the daemon runs those fans and pumps at 100% until readings
 return, then resumes the curve. Fans set to a fixed speed and hardware-managed
-modes are not affected.
+modes are not affected. If a curve from a cooling mode also watches something
+extra, such as a drive, losing only that extra reading does not send the fans
+to full speed.
 
-This rule comes from the original project and its logic is unchanged, but it
-has not yet been exercised on Windows. Until it has, check your temperatures
-after setting up curves.
+This rule comes from the original project. On Windows it was tried once on a
+wireless fan group, with a curve pointed at a sensor that does not exist: the
+group was at full speed after about eight seconds. A sensor that fails while in
+use, and the same rule on a pump, have not been tried, so check your
+temperatures after setting up curves.
 
 ## Security
 
@@ -371,7 +408,8 @@ and by FFmpeg with the daemon's rights. Only use media you trust.
 - Desktop mode, hardware video encoding through VAAPI and the LCD template
   catalog are not available. In place of the online catalog, the app carries
   15 built-in LCD templates.
-- Messages that only exist on Windows are in English only for now.
+- Cooling modes and fan calibration are added by this port.
+- The Windows entries of the installation check are in English only for now.
 
 The Linux build is meant to keep working from the same source, with Windows
 code kept separate. The upstream checks (format, Clippy, build and tests) pass
@@ -388,7 +426,7 @@ open an issue on this repository instead, and include the daemon's log.
 
 The Rust daemon owns hardware, cooling and media playback. The Tauri/Vue app
 communicates with it over a named pipe. The device protocol code is shared
-with the Linux app unchanged.
+with the Linux app, with small changes for Windows and for fan calibration.
 
 ## Credits
 
