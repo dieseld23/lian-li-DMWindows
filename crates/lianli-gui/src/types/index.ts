@@ -772,14 +772,14 @@ export interface PwmHeader {
 export type CoolingMode = "quiet" | "normal" | "gaming" | "performance" | "full";
 export type TuningDepth = "quick" | "thorough";
 export type TuningState = "idle" | "running" | "finished" | "aborted";
-export type TuningPhase = "preflight" | "baseline" | "minimum_speed" | "idle_minimum" | "sweep" | "cpu_heat" | "burst" | "settle" | "gpu_heat" | "soak" | "pump" | "sound" | "cooldown";
+export type TuningPhase = "preflight" | "baseline" | "minimum_speed" | "idle_minimum" | "sweep" | "cpu_heat" | "burst" | "settle" | "gpu_heat" | "soak" | "pump" | "sound" | "modes" | "cooldown";
 export type TuningPrompt = "idle_busy" | "start_gpu_load" | "resume_gpu_load" | "stop_gpu_load";
 export type TuningAction = "continue" | "skip_phase";
 export type TempSensor = "cpu" | "liquid" | "gpu";
 export type CoolingScenario = "idle" | "light" | "cpu_heavy" | "gaming" | "gaming_busy_cpu";
 
-/** The full test runs in parts. Only the game part needs the user there. A sound check only tries the microphone. The quick one stands in for the full test. */
-export type TuningPart = "quick" | "fans_cpu" | "pump" | "sound" | "game" | "sound_check";
+/** The full test runs in parts. Only the game part needs the user there. A sound check only tries the microphone. The quick one stands in for the full test. The modes part tries the finished modes. */
+export type TuningPart = "quick" | "fans_cpu" | "pump" | "sound" | "game" | "modes" | "sound_check";
 export type TuningLeftOut = "airflow_balance" | "ladder_middle";
 
 export interface TuningOptions {
@@ -826,7 +826,26 @@ export type TuningFocus =
   | { kind: "group" | "ramp"; device_id: string }
   | { kind: "fan"; device_id: string; fan: number }
   | { kind: "pair"; first: string; second: string }
-  | { kind: "mode"; mode: CoolingMode; cpu_c: number };
+  | { kind: "mode"; mode: CoolingMode; cpu_c: number }
+  | { kind: "trial"; mode: CoolingMode; load: CheckedLoad };
+
+export type CheckedLoad = "full" | "medium";
+/** What a mode did when it was tried, beside what was worked out for it. */
+export interface ModeCheck {
+  mode: CoolingMode;
+  load: CheckedLoad;
+  /** One per group, in the profile's order. */
+  speeds: number[];
+  pump_percent?: number | null;
+  cpu_c: number;
+  lost_power_percent?: number | null;
+  expected_lost_percent?: number | null;
+  loudness_db?: number | null;
+  expected_loudness_db?: number | null;
+  /** A temperature passed its limit and the mode was stopped there. */
+  limit_reached?: boolean;
+  unsure?: boolean;
+}
 
 export interface TuningStatus {
   state: TuningState;
@@ -895,6 +914,8 @@ export interface MicrophoneMeter {
 export interface PartSound {
   steps: { percent: number; rpm: number; added_db: number; unsure?: boolean }[];
   tones?: { hz: number; per_turn: number; prominence_db: number }[];
+  /** It never told that it got to its speed, so what it sounds like is not known. */
+  unheard?: boolean;
 }
 
 export interface SoundProfile {
@@ -991,6 +1012,8 @@ export interface CoolingProfile {
   pump?: { device_id: string; min_rpm: number; max_rpm: number } | null;
   /** Missing until the Sound part has run. */
   sound?: SoundProfile | null;
+  /** The modes on offer as they were tried on this PC. */
+  checks?: ModeCheck[];
   /** Modes from an answer. While it holds any, they stand in for the app's own. */
   /** When each part that this is built from was run, in seconds since 1970. */
   part_dates?: Partial<Record<TuningPart | "whole", number>>;
@@ -1068,4 +1091,6 @@ export interface CoolingProfileView {
   sound_unfinished?: boolean;
   /** A finished Sound part may still be given its close look. */
   sound_addable?: boolean;
+  /** Deleted parts that can still be brought back. */
+  deleted?: TuningPart[];
 }

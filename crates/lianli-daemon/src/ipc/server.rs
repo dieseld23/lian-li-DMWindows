@@ -100,6 +100,7 @@ fn base_build_info() -> lianli_shared::daemon::DaemonBuildInfo {
             lianli_shared::daemon::CURVE_RESPONSE.into(),
             lianli_shared::daemon::CURVE_LEGS.into(),
             lianli_shared::daemon::QUICK_CALIBRATION.into(),
+            lianli_shared::daemon::MODE_CHECK.into(),
             "daemon_info".into(),
             "hardware_video".into(),
             "media_preparation".into(),
@@ -477,6 +478,7 @@ fn handle_request(
         IpcRequest::ImportCoolingAnswer { text } => super::tuning::import_answer(state, &text),
         IpcRequest::DropImportedModes => super::tuning::drop_imported(state),
         IpcRequest::ForgetTuning { part } => super::tuning::forget(state, part),
+        IpcRequest::BringBackTuning => super::tuning::bring_back(state),
         IpcRequest::GetPcDescription => super::tuning::get_description(state),
         IpcRequest::SetPcDescription { description } => {
             super::tuning::set_description(state, description)

@@ -248,9 +248,10 @@ const messages: typeof en = {
     noMicrophone: "“声音”部分及其检查需要麦克风",
     noPump: "“水泵”部分需要一个由本应用控制并能报告转速的水泵",
     gameNeedsFansPart: "请先运行“风扇和 CPU”部分，并保持连接相同的风扇",
+    modeSensorMissing: "当前无法读取某个模式所依据的温度，因此无法试运行各模式",
     graphicsUnreadable: "无法读取显卡的温度和负载，因此无法运行“游戏”部分",
     runActive: "请等待校准完成后再应用模式",
-    deleteWhileRunning: "请等待测试结束后再删除结果",
+    deleteWhileRunning: "请等待测试结束后再更改结果",
     noProfile: "请先运行一次校准",
     unknownRun: "该校准未在运行",
     abort: {
@@ -275,6 +276,7 @@ const messages: typeof en = {
       soundLoudestGroup: "{group} 在全速时是最响的部件：它让电脑的声音比最低转速时高 {db} dB",
       soundLoudestPump: "水泵在全速时是最响的部件：它让电脑的声音比最低转速时高 {db} dB",
       soundFanLouder: "{group} 的风扇 {fan} 比同组其他风扇响 {db} dB。它可能离麦克风最近，也可能已磨损",
+      soundFanUnheard: "{group} 的风扇 {fan} 单独运行时从未报告达到全速，因此无法说明它的声音如何。请再次运行“声音”部分来监听它",
       soundFanTone: "{group} 的风扇 {fan} 会发出其他风扇没有的音调，全速时约为 {hz} Hz。可能是轴承磨损，或有东西碰到它",
       soundAmplified:
         "{first} 和 {second} 在 {low}% 到 {high}% 之间会互相放大噪音：一起运行时比两者噪音之和响 {db} dB",

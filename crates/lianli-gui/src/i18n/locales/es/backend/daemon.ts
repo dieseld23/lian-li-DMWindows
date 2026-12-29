@@ -266,9 +266,10 @@ const messages: typeof en = {
     noMicrophone: "La parte Sonido y su prueba necesitan un micrófono",
     noPump: "La parte Bomba necesita una bomba que esta aplicación controle y que informe su velocidad",
     gameNeedsFansPart: "Ejecuta primero la parte Ventiladores y CPU, con los mismos ventiladores conectados",
+    modeSensorMissing: "Ahora no se puede leer una temperatura que sigue un modo, así que no se pueden probar los modos",
     graphicsUnreadable: "No se pueden leer la temperatura ni la carga de la tarjeta gráfica, así que la parte Juego no puede ejecutarse",
     runActive: "Espera a que termine la calibración antes de aplicar un modo",
-    deleteWhileRunning: "Espera a que termine la prueba antes de eliminar resultados",
+    deleteWhileRunning: "Espera a que termine la prueba antes de cambiar los resultados",
     noProfile: "Primero ejecuta una calibración",
     unknownRun: "Esa calibración no está en curso",
     abort: {
@@ -296,6 +297,8 @@ const messages: typeof en = {
       soundLoudestPump: "La bomba es la parte más ruidosa a la velocidad máxima: hace que el PC suene {db} dB más fuerte que al mínimo",
       soundFanLouder:
         "El ventilador {fan} de {group} suena {db} dB más fuerte que los demás de su grupo. Puede ser el más cercano al micrófono, o estar desgastado",
+      soundFanUnheard:
+        "El ventilador {fan} de {group} nunca informó de su velocidad máxima mientras giraba solo, así que no se dice nada sobre cómo suena. Ejecuta de nuevo la parte Sonido para oírlo",
       soundFanTone:
         "El ventilador {fan} de {group} hace un tono que los demás no hacen, cerca de {hz} Hz a la velocidad máxima. Puede ser un rodamiento desgastado o algo que lo roza",
       soundAmplified:

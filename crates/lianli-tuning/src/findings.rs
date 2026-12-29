@@ -265,6 +265,20 @@ fn sound_findings(profile: &CoolingProfile, list: &mut Vec<CoolingFinding>) {
             let fastest = rpm.iter().copied().max().map_or(0.0, f32::from);
             slowest >= SAME_SPEED * fastest
         });
+        for (index, _) in group.fans.iter().enumerate().filter(|(_, fan)| fan.unheard) {
+            let number = index + 1;
+            list.push(finding(
+                "soundFanUnheard",
+                format!(
+                    "Fan {number} of {} never reported its full speed while it ran alone, so nothing is said about how it sounds. Run the Sound part again to hear it",
+                    owner.name
+                ),
+                key("soundFanUnheard")
+                    .param("fan", number)
+                    .param("group", &owner.name),
+                Some(owner),
+            ));
+        }
         for (index, fan) in group.fans.iter().enumerate().filter(|_| alike) {
             let number = index + 1;
             let others = || {
@@ -942,6 +956,7 @@ mod tests {
                     fan_count: group.fan_count,
                     min_percent: 20,
                     separate: true,
+                    silent: Vec::new(),
                 })
                 .collect(),
             references: vec![take(Part::Reference, 0.0, &[])],

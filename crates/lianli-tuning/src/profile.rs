@@ -1,8 +1,8 @@
 use crate::conductor::{GameSeed, PumpInfo};
 use crate::curves::{bare_curve, build_mode, response_for, tune_response};
 use crate::limits::{
-    protection_floor, CPU_LIMIT_BAND, CPU_LIMIT_COOLING_SPREAD, EXPONENT, HEAT_MID_PERCENT,
-    PUMP_COST_NOISE, WHINE_LEVEL_DB, WHINE_TONE_DB,
+    protection_floor, AMPLIFIED_DB, APART_PERCENT, CPU_LIMIT_BAND, CPU_LIMIT_COOLING_SPREAD,
+    EXPONENT, HEAT_MID_PERCENT, PUMP_COST_NOISE, WHINE_LEVEL_DB, WHINE_TONE_DB,
 };
 use crate::loudness::{db_to_power, estimated_power, excess_powers, hum_steps, ASSUMED_ROOM_FLOOR};
 use crate::optimize::{GroupModel, Plant, PumpModel, SourceModel};
@@ -755,15 +755,22 @@ fn idle_fractions(
 /// A pump moves heat, so slowing it cannot cost an idle PC more than a loaded
 /// one. Where it seems to, another program was busy meanwhile, and the cost
 /// under load says what it is at idle: as much less as there is less heat.
-fn believable_idle_cost(record: &RunRecord, costs: &[PumpCost], idle_cost: f32) -> f32 {
+fn believable_idle_cost(
+    record: &RunRecord,
+    reference: &SteadyPoint,
+    costs: &[PumpCost],
+    idle_cost: f32,
+) -> f32 {
     let slowest = costs.iter().filter(|cost| !cost.limit_reached);
     let Some(slowest) = slowest.min_by_key(|cost| cost.percent) else {
         return idle_cost;
     };
     let loaded = (slowest.loop_rise + slowest.cpu_rise).max(0.0);
     let idle_w = record.idle_power.get(&HeatSource::Cpu);
-    let load_w = latest_reference(record).and_then(|point| point.power_w);
-    let Some((idle_w, load_w)) = idle_w.zip(load_w).filter(|(_, load)| *load > 0.0) else {
+    let Some((idle_w, load_w)) = idle_w
+        .zip(reference.power_w)
+        .filter(|(_, load)| *load > 0.0)
+    else {
         return idle_cost.min(loaded.max(PUMP_COST_NOISE));
     };
     if idle_cost <= loaded.max(PUMP_COST_NOISE) {
@@ -781,7 +788,12 @@ fn pump_profile(record: &RunRecord, side: Option<TempSensor>) -> Option<PumpProf
     }
     // The pump points follow the fan points, so the first point as it was
     // measured again is the closer comparison.
-    let reference = latest_reference(record)?;
+    // A Pump part has one point with the pump at full, at speeds of its own.
+    let reference = latest_reference(record).or_else(|| {
+        let points = record.points.iter();
+        let mut loaded = points.filter(|point| point.source == Some(HeatSource::Cpu));
+        loaded.find(|point| !point.limit_reached && point.load_threads.is_none())
+    })?;
     let reference_scale = heat_scale(record, HeatSource::Cpu, reference);
     let cpu_idle = *record.baseline.get(&Quantity::Cpu)?;
     let cpu_reference = (reference.values.get(&Quantity::Cpu)? - cpu_idle) * reference_scale;
@@ -827,7 +839,7 @@ fn pump_profile(record: &RunRecord, side: Option<TempSensor>) -> Option<PumpProf
         .and_then(|(slowed, full)| {
             Some(slowed.values.get(&Quantity::Cpu)? - full.values.get(&Quantity::Cpu)?)
         });
-    let idle_cost = idle_cost.map(|cost| believable_idle_cost(record, &costs, cost));
+    let idle_cost = idle_cost.map(|cost| believable_idle_cost(record, reference, &costs, cost));
     Some(PumpProfile {
         device_id: info.device_id.clone(),
         min_rpm: info.min_rpm,
@@ -1038,13 +1050,14 @@ fn measured_loads(record: &RunRecord) -> Vec<MeasuredLoad> {
                 .filter(|extra| extra.kind == kind && !extra.point.limit_reached)
                 .map(|extra| &extra.point)
                 .collect();
+            let (points, warmed) = without_the_repeat(points);
             let watts: Vec<f32> = points.iter().filter_map(|point| point.power_w).collect();
             let steps: Vec<LoadStep> = points
                 .iter()
                 .filter_map(|point| {
                     Some(LoadStep {
                         speeds: point.speeds.clone(),
-                        cpu_c: *point.values.get(&Quantity::Cpu)?,
+                        cpu_c: *point.values.get(&Quantity::Cpu)? - warmed(point),
                     })
                 })
                 .collect();
@@ -1056,12 +1069,33 @@ fn measured_loads(record: &RunRecord) -> Vec<MeasuredLoad> {
         .collect()
 }
 
+/// The points of one load without the first one's repeat, and how much
+/// warmer the air going into the PC had made each by the time it was taken.
+fn without_the_repeat(
+    mut points: Vec<&SteadyPoint>,
+) -> (Vec<&SteadyPoint>, impl Fn(&SteadyPoint) -> f32) {
+    let repeated = |points: &[&SteadyPoint]| {
+        let (first, last) = (points.first()?, points.last()?);
+        (points.len() > 2 && first.speeds == last.speeds).then_some(())?;
+        let cpu = |point: &SteadyPoint| point.values.get(&Quantity::Cpu).copied();
+        Some((first.at_s?, last.at_s?, cpu(last)? - cpu(first)?))
+    };
+    let moved = repeated(&points).filter(|(from, to, _)| to > from);
+    if moved.is_some() {
+        points.pop();
+    }
+    let warmed = move |point: &SteadyPoint| {
+        let share = || {
+            let (from, to, degrees) = moved.filter(|moved| moved.2.abs() <= DRIFT_CORRECTABLE)?;
+            Some(degrees * ((point.at_s? - from) / (to - from)).clamp(0.0, 1.0))
+        };
+        share().unwrap_or(0.0)
+    };
+    (points, warmed)
+}
+
 /// Speed combinations no mode runs under a source's full load.
 fn floors(profile: &CoolingProfile) -> Vec<(HeatSource, Vec<u8>)> {
-    let fans_at_part_load = profile
-        .points
-        .iter()
-        .any(|point| point.load_threads.is_some());
     let mut list = Vec::new();
     for point in &profile.points {
         let Some(source) = point.source else {
@@ -1070,13 +1104,22 @@ fn floors(profile: &CoolingProfile) -> Vec<(HeatSource, Vec<u8>)> {
         if point.limit_reached || point.blocked {
             list.push((source, point.speeds.clone()));
         }
-        // A board or drive sensor over its ceiling at full load, where the
-        // only point has several groups slowed and each group alone was
-        // measured at part load: which group that sensor needs is not known
-        // at this load, so none runs as slowly there.
-        let unattributed = point.blocked && point.load_threads.is_none() && fans_at_part_load;
-        if unattributed {
-            for (group, speed) in point.speeds.iter().enumerate() {
+        // A board or drive sensor over its ceiling with several groups
+        // slowed. A group is let off where the same load ran it as slowly
+        // and the sensor stayed cool. The others may be the one it needs,
+        // so none of them runs as slowly there.
+        if !point.blocked {
+            continue;
+        }
+        for (group, speed) in point.speeds.iter().enumerate() {
+            let let_off = profile.points.iter().any(|other| {
+                other.source == point.source
+                    && other.load_threads == point.load_threads
+                    && !other.limit_reached
+                    && !other.blocked
+                    && other.speeds.get(group).is_some_and(|slow| slow <= speed)
+            });
+            if !let_off && *speed < 100 {
                 let mut alone = vec![100; point.speeds.len()];
                 alone[group] = *speed;
                 list.push((source, alone));
@@ -1208,9 +1251,6 @@ fn soften_ramps(plan: &mut ModePlan, profile: &CoolingProfile) {
     }
 }
 
-/// How far apart two groups are kept where they amplify each other.
-const APART_PERCENT: f32 = 7.0;
-
 /// Where two groups were heard to amplify each other, lets the one that
 /// costs less noise run a little faster, so that they do not turn alike.
 /// Performance keeps its speeds: it is not there to be quiet.
@@ -1221,7 +1261,14 @@ fn keep_apart(plan: &mut ModePlan, profile: &CoolingProfile) {
     if !matches!(plan.mode, CoolingMode::Quiet | CoolingMode::Normal) {
         return;
     }
-    for clash in sound.clashes.iter().filter(|clash| !clash.pump) {
+    // A pair that was heard to stay as loud with one of them faster gains
+    // nothing from it.
+    let helps = |clash: &&lianli_shared::tuning::SoundClash| {
+        let still = |apart: f32| apart >= AMPLIFIED_DB && apart > clash.louder_db - AMPLIFIED_DB;
+        !clash.apart_db.is_some_and(still)
+    };
+    let pairs = sound.clashes.iter().filter(|clash| !clash.pump);
+    for clash in pairs.filter(helps) {
         let place = |id: &String| {
             let mut groups = profile.groups.iter();
             groups.position(|group| group.device_id == *id)
@@ -1311,7 +1358,7 @@ fn note_kept_apart(profile: &mut CoolingProfile) {
                     let one = interpolate(one, celsius as f32);
                     let other = interpolate(other, celsius as f32);
                     let both = band.contains(&one) && band.contains(&other);
-                    !both || (one - other).abs() >= APART_PERCENT / 2.0
+                    !both || (one - other).abs() >= f32::from(APART_PERCENT) / 2.0
                 })
         });
     }
@@ -1334,15 +1381,15 @@ fn raised_apart(
     at.sort_by(f32::total_cmp);
     at.dedup_by(|a, b| (*a - *b).abs() < 0.05);
     let mut fastest = 0.0f32;
+    let apart = f32::from(APART_PERCENT);
     let raised = at
         .into_iter()
         .map(|celsius| {
             let other = interpolate(held, celsius);
             let own = interpolate(moved, celsius);
-            let alike =
-                band.contains(&own) && band.contains(&other) && (own - other).abs() < APART_PERCENT;
+            let alike = band.contains(&own) && band.contains(&other) && (own - other).abs() < apart;
             let speed = if alike {
-                (other + APART_PERCENT).min(100.0).max(own)
+                (other + apart).min(100.0).max(own)
             } else {
                 own
             };
@@ -1379,7 +1426,10 @@ fn fewer_points(points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
 /// The speeds each mode gives at a light and at a heavy load, to be played
 /// and listened to.
 pub fn playbacks(profile: &CoolingProfile) -> Vec<Playback> {
-    const PLAYED_AT: [u8; 2] = [55, 75];
+    // The last is where the CPU sits under full load, or close to it: the
+    // loudest a mode gets for long.
+    let hottest = profile.cpu_limit.unwrap_or(85.0).clamp(76.0, 95.0);
+    let played_at = [55, 75, hottest.round() as u8];
     let listened = [
         CoolingMode::Quiet,
         CoolingMode::Normal,
@@ -1399,7 +1449,7 @@ pub fn playbacks(profile: &CoolingProfile) -> Vec<Playback> {
         .iter()
         .filter(|plan| listened.contains(&plan.mode))
     {
-        for cpu_c in PLAYED_AT {
+        for cpu_c in played_at {
             let fans = plan.groups.iter().zip(&profile.groups);
             let playback = Playback {
                 mode: plan.mode,
@@ -1505,6 +1555,7 @@ pub fn build_profile_with_parts(
         sound: sound.map(sound_profile),
         loads: measured_loads(&record),
         helps: parts_helped(&record),
+        checks: Vec::new(),
         part_sources: BTreeMap::new(),
         part_dates: BTreeMap::new(),
         imported: None,

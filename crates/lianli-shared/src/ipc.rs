@@ -391,6 +391,9 @@ pub enum IpcRequest {
         #[serde(default)]
         part: Option<crate::tuning::TuningPart>,
     },
+    /// Bring back the parts that were deleted last, where no newer test has
+    /// taken their place.
+    BringBackTuning,
     /// Begin a cooling calibration. Returns `{ "run_id": n }`.
     StartTuning {
         options: crate::tuning::TuningOptions,
@@ -510,6 +513,7 @@ impl IpcRequest {
             | Self::ImportCoolingAnswer { .. }
             | Self::DropImportedModes
             | Self::ForgetTuning { .. }
+            | Self::BringBackTuning
             | Self::StartTuning { .. }
             | Self::TuningClientUpdate { .. }
             | Self::CancelTuning { .. }
@@ -1056,6 +1060,7 @@ mod tuning_tests {
             ),
             (IpcRequest::DropImportedModes, false),
             (IpcRequest::ForgetTuning { part: None }, false),
+            (IpcRequest::BringBackTuning, false),
             (
                 IpcRequest::SetPcDescription {
                     description: Default::default(),

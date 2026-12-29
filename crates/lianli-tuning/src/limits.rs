@@ -37,7 +37,7 @@ pub const DEVICE_LOSS_SECONDS: f64 = 5.0;
 pub const RUN_TIMEOUT_SECONDS: f64 = 180.0 * 60.0;
 /// What a Fans and CPU part may be expected to take, leaving room for points
 /// that settle slowly before the run's own limit.
-pub const FANS_PART_BUDGET_SECONDS: u32 = 165 * 60;
+pub const FANS_PART_BUDGET_SECONDS: u32 = 170 * 60;
 pub const SETTLE_SECONDS: f64 = 300.0;
 pub const SOAK_SECONDS: f64 = 900.0;
 /// How long the cool-down recording waits for the user to stop the game.
@@ -118,6 +118,8 @@ pub const RAMP_SECONDS: [u8; 4] = [0, 4, 8, 20];
 /// Quiet before the ramp begins, and long enough after it to settle.
 pub const RAMP_LEAD_SECONDS: u8 = 3;
 pub const RAMP_TAIL_SECONDS: u8 = 9;
+/// How far apart two groups are kept where they amplify each other.
+pub const APART_PERCENT: u8 = 7;
 /// Getting this much louder on the way than in the end is worth avoiding.
 pub const RAMP_LOUD_DB: f32 = 1.5;
 /// How long the Sound part takes to bring something from its slowest to full

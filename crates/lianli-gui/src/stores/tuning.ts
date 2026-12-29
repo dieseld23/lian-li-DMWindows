@@ -223,6 +223,16 @@ export const useTuningStore = defineStore("tuning", () => {
     }
   }
 
+  async function bringBack() {
+    busy.value = true;
+    try {
+      await ipc.request("BringBackTuning");
+    } finally {
+      busy.value = false;
+      await refreshProfile();
+    }
+  }
+
   async function dropImported() {
     await ipc.request("DropImportedModes");
     await refreshProfile();
@@ -236,6 +246,7 @@ export const useTuningStore = defineStore("tuning", () => {
     importAnswer,
     dropImported,
     forget,
+    bringBack,
     status,
     view,
     microphoneAvailable,

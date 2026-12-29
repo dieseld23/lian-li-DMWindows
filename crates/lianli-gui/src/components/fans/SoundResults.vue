@@ -18,6 +18,7 @@ const tuning = useTuningStore();
 const t = useTranslate();
 
 function figures(part: PartSound) {
+  if (part.unheard) return SPEEDS.map(() => null);
   return SPEEDS.map((speed) => {
     const near = part.steps
       .filter((step) => Math.abs(step.percent - speed) <= REACH)
@@ -33,17 +34,18 @@ const rows = computed(() => {
     const known = props.profile.groups.find((entry) => entry.device_id === group.device_id);
     const name = names.label(group.device_id, known?.name ?? "");
     return [
-      { key: group.device_id, name, fan: false, figures: figures(group.whole) },
+      { key: group.device_id, name, fan: false, unheard: false, figures: figures(group.whole) },
       ...(group.fans ?? []).map((fan, index) => ({
         key: `${group.device_id}/${index}`,
         name: t("tuning.sound.fanAlone", { number: index + 1 }),
         fan: true,
+        unheard: fan.unheard ?? false,
         figures: figures(fan),
       })),
     ];
   });
-  const pump = sound.pump ? [{ key: "pump", name: t("tuning.sound.pump"), fan: false, figures: figures(sound.pump) }] : [];
-  const card = sound.card ? [{ key: "card", name: t("tuning.sound.card"), fan: false, figures: figures(sound.card) }] : [];
+  const pump = sound.pump ? [{ key: "pump", name: t("tuning.sound.pump"), fan: false, unheard: false, figures: figures(sound.pump) }] : [];
+  const card = sound.card ? [{ key: "card", name: t("tuning.sound.card"), fan: false, unheard: false, figures: figures(sound.card) }] : [];
   return [...groups, ...pump, ...card];
 });
 const slowest = computed(() => {
@@ -72,7 +74,8 @@ const anyUnsure = computed(() => rows.value.some((row) => row.figures.some((figu
       <tbody>
         <tr v-for="row in rows" :key="row.key">
           <th scope="row" :class="{ fan: row.fan }">{{ row.name }}</th>
-          <td v-for="(figure, index) in row.figures" :key="index">
+          <td v-if="row.unheard" :colspan="SPEEDS.length">{{ t("tuning.sound.unheard") }}</td>
+          <td v-for="(figure, index) in row.unheard ? [] : row.figures" :key="index">
             {{ figure ? t(figure.unsure ? "tuning.sound.addedUnsure" : "tuning.sound.added", { db: figure.db }) : "–" }}
           </td>
         </tr>

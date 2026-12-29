@@ -1,7 +1,7 @@
 //! What a fan group cools besides the CPU and the graphics card: the board's
 //! own sensors and the drives, which every settled point records.
 
-use crate::limits::board_ceiling;
+use crate::limits::{board_ceiling, HEAT_MID_PERCENT};
 use crate::profile::{drift, rpm_ratios, RunRecord};
 use crate::thermal::{self, feature, FitPoint};
 use lianli_shared::tuning::{
@@ -79,9 +79,8 @@ fn effects(record: &RunRecord, source: HeatSource, name: &str) -> Option<Vec<f32
             } else {
                 0.0
             };
-            let even = point.speeds.windows(2).all(|pair| pair[0] == pair[1]);
             Some((
-                even && point.speeds.first().is_some_and(|speed| *speed < 100),
+                point.speeds.iter().all(|speed| *speed == HEAT_MID_PERCENT),
                 FitPoint {
                     rpm_ratio: rpm_ratios(record, &point.speeds),
                     rise: celsius - room,

@@ -18,18 +18,32 @@ pub fn path_for(profile_path: &Path, part: TuningPart) -> PathBuf {
         TuningPart::Sound => "cooling_run_sound.csv",
         TuningPart::SoundCheck => "cooling_run_sound_check.csv",
         TuningPart::Quick => "cooling_run_quick.csv",
+        TuningPart::Modes => "cooling_run_modes.csv",
         TuningPart::Whole | TuningPart::FansCpu => "cooling_run_fans_cpu.csv",
     })
 }
 
-/// Takes the log away along with what it belongs to.
-pub fn forget(path: &Path) {
-    match std::fs::remove_file(path) {
+/// Where the log of a deleted part waits in case it is wanted back.
+fn deleted(path: &Path) -> PathBuf {
+    path.with_extension("csv.deleted")
+}
+
+fn moved(from: &Path, to: &Path) {
+    match std::fs::rename(from, to) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            warn!("The log of a deleted test could not be removed: {error}");
+            warn!("The log of a deleted test could not be moved: {error}");
         }
         _ => {}
     }
+}
+
+/// Takes the log away along with what it belongs to.
+pub fn set_aside(path: &Path) {
+    moved(path, &deleted(path));
+}
+
+pub fn bring_back(path: &Path) {
+    moved(&deleted(path), path);
 }
 
 /// Where a run writes while it lasts, so that one which comes to nothing

@@ -18,7 +18,7 @@ const messages: typeof en = {
     partPumpHint:
       "Se ejecuta sola. Mide lo que cuesta una bomba más lenta con carga media y máxima de la CPU y en reposo. Ejecuta antes Ventiladores y CPU.",
     partFansCpuHint:
-      "Se ejecuta sola. Mide la CPU con carga ligera, media, a la mitad y completa, y con picos, a varias velocidades de los ventiladores. No uses el equipo hasta que termine. Ejecuta también Sonido, cuando quieras, para que los modos sepan cuánto ruido cuesta cada velocidad.",
+      "Se ejecuta sola. Mide la CPU con carga ligera, media, a la mitad y completa, y con picos, a varias velocidades de los ventiladores. No uses el equipo hasta que termine. Si tienes un micrófono, ejecuta antes Sonido, para que los modos sepan cuánto ruido cuesta cada velocidad.",
     partGameHint:
       "Te necesita frente al equipo: se te pedirá que inicies un juego o una prueba de rendimiento en bucle. Ejecuta primero Ventiladores y CPU.",
     roomStart: "Temperatura ambiente ahora",
@@ -41,6 +41,10 @@ const messages: typeof en = {
     microphoneSetup: "Configurar",
     microphoneRefresh: "Actualizar la lista de micrófonos",
     partCheck: "Comprobación de ventiladores",
+    partModes: "Modos",
+    partModesHint:
+      "Se ejecuta sola. Sigue cada modo tal como funcionaría, con la CPU a carga completa y a carga media, y lo compara con todos los ventiladores a velocidad máxima. Muestra si los modos cumplen lo que prometen en este equipo. Ejecútala después de las demás pruebas, o después de importar una respuesta.",
+    useMicrophoneModesHint: "También mide cuánto ruido hace realmente cada modo. Mantén la habitación en silencio. No se guarda ningún audio.",
     run: "Ejecutar la prueba: {part}",
   },
   detail: {
@@ -68,6 +72,8 @@ const messages: typeof en = {
       "Cada parte por separado, y luego algunas juntas, acelera y frena despacio mientras la aplicación escucha. No se carga nada, y los ventiladores van a la velocidad máxima si algo se calienta. Tarda unos {minutes} minutos, y puedes detenerla y continuar más tarde. Mantén la habitación en silencio y esta aplicación en ejecución; puedes minimizarla. Tus ajustes guardados de ventiladores y bomba vuelven cuando termina la prueba.",
     contentPump:
       "La bomba funcionará a varias velocidades, hasta la más lenta que admite, con la CPU en reposo y con carga media y completa. Nunca se detiene, y pasa a la velocidad máxima si algo se calienta demasiado. Tarda unos {minutes} minutos. Mantén esta aplicación abierta; puedes minimizarla. Tu configuración guardada de ventiladores y bomba vuelve cuando termina la prueba.",
+    contentModes:
+      "Cada modo funciona varios minutos con la CPU a carga completa, y otra vez a carga media. Todos los ventiladores pasan a la velocidad máxima si algo se calienta demasiado. Tarda unos {minutes} minutos. Mantén esta aplicación abierta; puedes minimizarla. Tu configuración guardada de ventiladores y bomba vuelve cuando termina la prueba.",
     start: "Iniciar",
   },
   microphone: {
@@ -130,6 +136,7 @@ const messages: typeof en = {
     pump: "Bomba",
     added: "+{db} dB",
     addedUnsure: "+{db} dB (?)",
+    unheard: "no se oyó",
     card: "Tarjeta gráfica",
     dbfs: "{level} dBFS",
     dbfsAndDba: "{dbfs} (unos {dba} dBA)",
@@ -195,7 +202,7 @@ const messages: typeof en = {
     open: "Ejecutar pruebas cuando no esté",
     title: "Ejecutar pruebas cuando no estés",
     intro: "Elige las pruebas. Se ejecutan solas, una tras otra.",
-    needsFans: "La prueba Bomba necesita los resultados de Ventiladores y CPU. Elígela también.",
+    needsFans: "Las pruebas Bomba y Modos necesitan los resultados de Ventiladores y CPU. Elígela también.",
     noGame: "La prueba Juego no se ofrece aquí: alguien tiene que iniciar el juego.",
     whenAway: "En cuanto no esté",
     whenTime: "A una hora fija",
@@ -238,6 +245,8 @@ const messages: typeof en = {
     card: "Los ventiladores de la tarjeta gráfica",
     ramp: "{group}, cambiando de velocidad",
     mode: "Las velocidades de {mode} con la CPU a {celsius} °C",
+    trialFull: "{mode} con la CPU a carga completa",
+    trialMedium: "{mode} con la CPU a carga media",
     now: "Ahora: {focus}",
     nowAgain: "Ahora: {focus} (otra vez, por un ruido en la habitación)",
     speed: "{name} {percent}%",
@@ -258,6 +267,7 @@ const messages: typeof en = {
     soak: "Dejando correr el juego para ver cuánto se calienta el gabinete",
     pump: "Midiendo lo que cuesta una bomba más lenta",
     sound: "Escuchando una parte del PC cada vez",
+    modes: "Probando cada modo con carga de la CPU",
     cooldown: "Enfriando",
   },
   prompt: {
@@ -370,12 +380,14 @@ const messages: typeof en = {
     delete: "Eliminar",
     deleteLabel: "Eliminar la prueba {part}",
     deleteTitle: "¿Eliminar la prueba «{part}»?",
-    deleteText: "Sus mediciones y resultados se eliminan y no se pueden recuperar. Los modos de refrigeración se calculan de nuevo con las pruebas que quedan. Los ventiladores conservan la configuración que tienen ahora.",
+    bringBack: "Recuperar las pruebas eliminadas",
+    deletedList: "Eliminadas: {parts}",
+    deleteText: "Sus mediciones y resultados se eliminan. Puedes recuperarlos hasta que la misma prueba vuelva a terminar. Los modos de refrigeración se calculan de nuevo con las pruebas que quedan. Los ventiladores conservan la configuración que tienen ahora.",
     deleteFansCpu: "Los modos de refrigeración necesitan esta prueba o Rápida. Los resultados de Bomba y Juego siguen guardados, pero solo vuelven a contar tras una nueva prueba de Ventiladores y CPU.",
-    deleteSound: "También se eliminan todas las grabaciones de sonido.",
+    deleteSound: "También se eliminan todas las grabaciones de sonido, y esas no se pueden recuperar.",
     clear: "Eliminar todas las pruebas",
     clearTitle: "¿Eliminar todas las pruebas?",
-    clearText: "Se eliminan todas las mediciones, los resultados y las grabaciones de sonido, así como los modos importados. No se pueden recuperar, y no habrá modos de refrigeración hasta que hagas otra prueba. Los ventiladores conservan la configuración que tienen ahora.",
+    clearText: "Se eliminan todas las mediciones y los resultados, y no habrá modos de refrigeración hasta que hagas otra prueba o recuperes las eliminadas. Las grabaciones de sonido y los modos importados se eliminan para siempre. Los ventiladores conservan la configuración que tienen ahora.",
     test: "Prueba: {part}",
     testOn: "Prueba: {part}, {date}",
     otherTest: "Pruebas anteriores",
@@ -386,6 +398,19 @@ const messages: typeof en = {
     mode: "Modo que mostrar",
     nothing: "Nada destacó.",
     ready: "La prueba terminó. Mira lo que encontró.",
+  },
+  trial: {
+    hint: "Cada modo tal como funcionó en este equipo, comparado con todos los ventiladores a velocidad máxima. La cifra entre paréntesis es la que había calculado la aplicación.",
+    outdated: "Los modos han cambiado desde que se probaron. Ejecuta de nuevo la prueba Modos para probar los nuevos.",
+    load: "Carga de la CPU",
+    fullLoad: "Completa",
+    mediumLoad: "Media",
+    percent: "{value} %",
+    lost: "−{value} %",
+    against: "{measured} ({expected})",
+    tooHot: "Demasiado caliente, detenido",
+    unsure: "{value} (?)",
+    unsureHint: "(?) La temperatura todavía cambiaba cuando terminó este paso.",
   },
   results: {
     calibratedQuick: "Calibración rápida, {date}",

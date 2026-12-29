@@ -77,6 +77,13 @@ pub enum Part {
         second: usize,
         percent: u8,
     },
+    /// Two groups that amplify each other, one of them a little faster.
+    Apart {
+        slower: usize,
+        faster: usize,
+        /// Of the slower one.
+        percent: u8,
+    },
     /// The graphics card's fans. Their speed is in the pump's place.
     Card {
         percent: u8,
@@ -180,6 +187,9 @@ pub struct SoundGroup {
     pub min_percent: u8,
     /// Its fans could be run one at a time.
     pub separate: bool,
+    /// The slots whose fan never told what it did while it ran alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub silent: Vec<usize>,
 }
 
 /// How one part of the PC is meant to run during a measurement.
@@ -380,6 +390,7 @@ impl SoundRun {
                     fan_count: group.fan_count,
                     min_percent: *least,
                     separate: false,
+                    silent: Vec::new(),
                 })
                 .collect(),
             microphone,
@@ -604,6 +615,7 @@ impl SoundRun {
             Part::Reference
             | Part::Fan { .. }
             | Part::Pair { .. }
+            | Part::Apart { .. }
             | Part::FansAndPump { .. }
             | Part::Card { .. } => {}
         }
@@ -995,6 +1007,10 @@ impl SoundRun {
             Part::Pair { first, second, .. } => TuningFocus::Pair {
                 first: id(first),
                 second: id(second),
+            },
+            Part::Apart { slower, faster, .. } => TuningFocus::Pair {
+                first: id(slower),
+                second: id(faster),
             },
             Part::Pump { .. } => TuningFocus::Pump,
             Part::FansAndPump { .. } => TuningFocus::FansAndPump,

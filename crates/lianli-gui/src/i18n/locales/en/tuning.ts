@@ -15,7 +15,7 @@ export default {
     partPumpHint:
       "Runs by itself. Measures what a slower pump costs at medium and full CPU load and at idle. Run Fans and CPU first.",
     partFansCpuHint:
-      "Runs by itself. Measures light, medium, half and full CPU load, and bursts, at several fan speeds. Leave the PC alone until it ends. Run Sound as well, at any time, so the modes know what each speed costs in noise.",
+      "Runs by itself. Measures light, medium, half and full CPU load, and bursts, at several fan speeds. Leave the PC alone until it ends. If you have a microphone, run Sound first, so the modes know what each speed costs in noise.",
     partGameHint:
       "Needs you at the PC: you will be asked to start a game or a looping benchmark. Run Fans and CPU first.",
     roomStart: "Room temperature now",
@@ -38,6 +38,10 @@ export default {
     microphoneSetup: "Set up",
     microphoneRefresh: "Refresh the list of microphones",
     partCheck: "Fan check",
+    partModes: "Modes",
+    partModesHint:
+      "Runs by itself. Follows each mode as it would run, at full and at medium CPU load, and compares it with every fan at full speed. It shows whether the modes keep their promise on this PC. Run it after the other tests, or after importing an answer.",
+    useMicrophoneModesHint: "Also measures how loud each mode really is. Keep the room quiet. No audio is saved.",
     run: "Run the {part} test",
   },
   detail: {
@@ -65,6 +69,8 @@ export default {
       "One part at a time, and then some of them together, slowly speeds up and slows down while the app listens. Nothing is loaded, and fans go to full speed if anything gets warm. It takes about {minutes} minutes, and you can stop it and go on later. Keep the room quiet and this app running; you can minimize it. Your saved fan and pump settings return when the test ends.",
     contentPump:
       "The pump will run at several speeds, down to the slowest it can, while the CPU is idle and at medium and full load. It never stops, and it goes to full speed if anything gets too hot. It takes about {minutes} minutes. Keep this app running; you can minimize it. Your saved fan and pump settings return when the test ends.",
+    contentModes:
+      "Each mode runs for several minutes with the CPU at full load, and again at medium load. Every fan goes to full speed if anything gets too hot. It takes about {minutes} minutes. Keep this app running; you can minimize it. Your saved fan and pump settings return when the test ends.",
     start: "Start",
   },
   microphone: {
@@ -127,6 +133,7 @@ export default {
     pump: "Pump",
     added: "+{db} dB",
     addedUnsure: "+{db} dB (?)",
+    unheard: "not heard",
     card: "Graphics card",
     dbfs: "{level} dBFS",
     dbfsAndDba: "{dbfs} (about {dba} dBA)",
@@ -191,7 +198,7 @@ export default {
     open: "Run tests while I'm away",
     title: "Run tests while you're away",
     intro: "Choose the tests. They run one after another by themselves.",
-    needsFans: "The Pump test needs the results of Fans and CPU. Choose that as well.",
+    needsFans: "Pump and Modes need the results of Fans and CPU. Choose that as well.",
     noGame: "The Game test is not offered here: someone has to start the game.",
     whenAway: "As soon as I'm away",
     whenTime: "At a set time",
@@ -234,6 +241,8 @@ export default {
     card: "The graphics card's fans",
     ramp: "{group}, changing speed",
     mode: "The speeds of {mode} at {celsius} °C CPU",
+    trialFull: "{mode} at full CPU load",
+    trialMedium: "{mode} at medium CPU load",
     now: "Now: {focus}",
     nowAgain: "Now: {focus} (once more, because of a noise in the room)",
     speed: "{name} {percent}%",
@@ -254,6 +263,7 @@ export default {
     soak: "Letting the game run on, to see how warm the case gets",
     pump: "Measuring what a slower pump costs",
     sound: "Listening to one part of the PC at a time",
+    modes: "Trying each mode under CPU load",
     cooldown: "Cooling down",
   },
   prompt: {
@@ -364,12 +374,14 @@ export default {
     delete: "Delete",
     deleteLabel: "Delete the {part} test",
     deleteTitle: "Delete the {part} test?",
-    deleteText: "Its measurements and findings are deleted and cannot be brought back. The cooling modes are worked out again from the tests that are left. Your fans keep the settings they have now.",
+    bringBack: "Bring back deleted tests",
+    deletedList: "Deleted: {parts}",
+    deleteText: "Its measurements and findings are deleted. You can bring them back until the same test finishes again. The cooling modes are worked out again from the tests that are left. Your fans keep the settings they have now.",
     deleteFansCpu: "The cooling modes need this test or Quick. Pump and Game results stay saved, but they only count again after a new Fans and CPU test.",
-    deleteSound: "All sound recordings are deleted too.",
+    deleteSound: "All sound recordings are deleted too, and those cannot be brought back.",
     clear: "Delete all tests",
     clearTitle: "Delete all tests?",
-    clearText: "Every measurement, finding and sound recording is deleted, and so are imported modes. They cannot be brought back, and there are no cooling modes until you test again. Your fans keep the settings they have now.",
+    clearText: "Every measurement and finding is deleted, and there are no cooling modes until you test again or bring the tests back. Sound recordings and imported modes are deleted for good. Your fans keep the settings they have now.",
     test: "{part} test",
     testOn: "{part} test, {date}",
     otherTest: "Earlier tests",
@@ -380,6 +392,19 @@ export default {
     mode: "Mode to show",
     nothing: "Nothing stood out.",
     ready: "The test is done. See what it found.",
+  },
+  trial: {
+    hint: "Each mode as it ran on this PC, with every fan at full speed for comparison. The figure in brackets is what the app had worked out.",
+    outdated: "The modes have changed since they were tried. Run the Modes test again to try the new ones.",
+    load: "CPU load",
+    fullLoad: "Full",
+    mediumLoad: "Medium",
+    percent: "{value}%",
+    lost: "−{value}%",
+    against: "{measured} ({expected})",
+    tooHot: "Too hot, stopped",
+    unsure: "{value} (?)",
+    unsureHint: "(?) The temperature was still moving when this step ended.",
   },
   results: {
     calibratedQuick: "Quick calibration, {date}",

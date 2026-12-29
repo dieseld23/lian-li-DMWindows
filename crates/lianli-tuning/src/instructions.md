@@ -5,7 +5,7 @@ You are given measurements of one PC's cooling and a description of it by its ow
 Everything you need is in this file. The other files in the folder hold the same measurements in more detail:
 
 - `summary.json`: every table below, as data.
-- `run_fans_cpu.csv`, `run_game.csv` and `run_pump.csv` (when present): one row per second of the test.
+- `run_fans_cpu.csv`, `run_game.csv`, `run_pump.csv` and `run_modes.csv` (when present): one row per second of the test.
 - `answer_app.json`: the app's own first guess, in the answer format.
 - `pc.md`: the owner's description, repeated below.
 
@@ -23,6 +23,7 @@ Think it through from the measurements. Do not copy general advice about fan cur
 
 - **Settled points** are averages at the end of a hold of several minutes, long enough for the cooler to settle. Trust these most. "Limit" marks a hold that was cut short because something reached a safety limit. "Unsure" marks one that had not quite settled.
 - **Loads**: "full" is every thread, the others are fewer threads. "Light" and "medium" are what a PC spends its day at. Read what fan speed is worth at each of them; do not assume that full load tells you about the rest.
+- **One group fast beside slow ones** is how the full-load rows show what a group does by itself: set each against the row with every fan slow. Where a load has the same speeds twice, the difference between the two is the room's doing and not the fans'.
 - **CPU watts matter as much as CPU temperature.** A CPU that holds itself at a temperature limit shows the same temperature whatever the fans do, and gives up watts instead. There, lost watts are the cost of slow fans.
 - **Noise in the numbers**: differences of about 1 °C or 1.5% of CPU power between two settled points are within what the same setting gives twice. Do not build on them.
 - **What was not measured**: say so when you rely on it, above all for speeds slower than any that were held at that temperature.
@@ -35,7 +36,7 @@ Think it through from the measurements. Do not copy general advice about fan cur
 
 `t_s` seconds into that part; `phase` and `step` what the test was doing; `load` 1 while CPU load was asked for, on `threads` threads (0 means all); `cpu_c`, `gpu_c`, `liquid_c` temperatures; `cpu_w`, `gpu_w` power; `cpu_use`, `gpu_use` percent busy; `gpu_fan` the card's own fan in percent. Then for each fan group, in the order they are listed below, `g1_cmd` the speed it was told in percent (empty when it was left to its own settings) and `g1_rpm` what each of its fans turned at, with slashes between them. `board` holds board and drive temperatures. `mic_db` is the level heard in the few seconds before that row. `pump_cmd` is what the pump was held at, in percent of its own range, and `pump_rpm` what it turned at. An empty cell means there was no reading, or that the pump was left to its own setting.
 
-Phases: `baseline` idle with every fan at 100%; `minimum_speed` and `idle_minimum` the slowest speeds; `sweep` each group stepped through its speeds with no load; `cpu_heat` settled points under CPU load; `burst` the load switched on and off; `settle` the load gone and the fans held at 60%, which shows how fast heat leaves; `pump` the pump slowed under load, at idle and, with a microphone, through all its speeds; `gpu_heat` settled points under a game; `soak` the game running on; `sound` one part at a time running faster than its slowest to be listened to (a command with slashes gives each fan of the group its own speed); `cooldown` every fan at 100%.
+Phases: `baseline` idle with every fan at 100%; `minimum_speed` and `idle_minimum` the slowest speeds; `sweep` each group stepped through its speeds with no load; `cpu_heat` settled points under CPU load; `burst` the load switched on and off; `settle` the load gone and the fans held at 60%, which shows how fast heat leaves; `pump` the pump slowed under load, at idle and, with a microphone, through all its speeds; `gpu_heat` settled points under a game; `soak` the game running on; `sound` one part at a time running faster than its slowest to be listened to (a command with slashes gives each fan of the group its own speed); `modes` a mode followed under load; `cooldown` every fan at 100%.
 
 ## Rules the app enforces
 

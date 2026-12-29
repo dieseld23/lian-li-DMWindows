@@ -17,6 +17,7 @@ pub const COOLING_TUNING: &str = "cooling_tuning";
 pub const CURVE_RESPONSE: &str = "curve_response";
 pub const CURVE_LEGS: &str = "curve_legs";
 pub const QUICK_CALIBRATION: &str = "quick_calibration";
+pub const MODE_CHECK: &str = "mode_check";
 pub const UNCONFIRMED_BOARD_SENSORS: &str = "unconfirmed_board_sensors";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

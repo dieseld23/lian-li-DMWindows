@@ -37,10 +37,11 @@ const FILE_NAME: &str = "planned-tests.json";
 const CANCELLED: &str = "daemon.tuning.abort.cancelled";
 /// Each builds on what those before it found. The game part needs someone
 /// to start the game.
-const ORDER: [TuningPart; 4] = [
+const ORDER: [TuningPart; 5] = [
+    TuningPart::Sound,
     TuningPart::FansCpu,
     TuningPart::Pump,
-    TuningPart::Sound,
+    TuningPart::Modes,
     TuningPart::Quick,
 ];
 
@@ -373,7 +374,8 @@ impl Schedule {
             part,
             depth: TuningDepth::Quick,
             use_microphone: part == TuningPart::Sound
-                || (part == TuningPart::Quick && self.plan.use_microphone),
+                || (matches!(part, TuningPart::Quick | TuningPart::Modes)
+                    && self.plan.use_microphone),
             include_gpu: false,
             include_pump: true,
             include_card: part == TuningPart::Sound && self.plan.include_card,
@@ -642,7 +644,7 @@ mod tests {
         let chosen = plan(&[TuningPart::Sound, TuningPart::Pump], None);
         let mut schedule = Schedule::new(chosen, NOW);
         let (step, now) = until_step(&mut schedule, NOW, away);
-        assert_eq!(step, Step::Start(TuningPart::Pump));
+        assert_eq!(step, Step::Start(TuningPart::Sound));
         assert!(now - NOW >= QUIET_SECONDS);
         schedule.started(Ok(7), now);
         assert_eq!(
@@ -655,7 +657,7 @@ mod tests {
         assert_eq!(step, Step::Nothing, "the heat of the first has to leave");
         assert_eq!(schedule.waits_for, Some(WaitsFor::Pause));
         let (step, now) = until_step(&mut schedule, now + 140.0, away);
-        assert_eq!(step, Step::Start(TuningPart::Sound));
+        assert_eq!(step, Step::Start(TuningPart::Pump));
         schedule.started(Ok(8), now);
         schedule.step(&during(now + 5.0, 8, TuningState::Finished));
         assert!(schedule.over());
@@ -798,7 +800,7 @@ mod tests {
         assert_eq!(until_step(&mut again, NOW + 600.0, away).0, Step::Nothing);
         assert_eq!(again.waits_for, Some(WaitsFor::Time));
         let (step, _) = until_step(&mut again, begins as f64 + 5.0, away);
-        assert_eq!(step, Step::Start(TuningPart::Pump));
+        assert_eq!(step, Step::Start(TuningPart::Sound));
     }
 
     #[test]
@@ -830,7 +832,7 @@ mod tests {
 
     #[test]
     fn the_window_gets_each_test_with_its_state_beside_it() {
-        let mut schedule = Schedule::new(plan(&[TuningPart::Pump, TuningPart::Sound], None), NOW);
+        let mut schedule = Schedule::new(plan(&[TuningPart::Pump, TuningPart::Modes], None), NOW);
         schedule.started(Err(CommandError::from("no".to_string())), NOW);
         let view = serde_json::to_value(schedule.view()).unwrap();
         assert_eq!(view["entries"][0]["part"], "pump");

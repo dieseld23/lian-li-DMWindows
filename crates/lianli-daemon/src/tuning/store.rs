@@ -4,6 +4,7 @@ use lianli_shared::tuning::{
     CoolingProfile, HeatSource, RoomMoment, RoomReadings, SteadyPoint, TuningPart,
     PROFILE_SCHEMA_VERSION,
 };
+use lianli_tuning::mode_check::TriedModes;
 use lianli_tuning::profile::{merge_game, same_fans, GroupRecord, RunRecord};
 use lianli_tuning::quick::{check_up, take_stops, QuickRecord};
 use lianli_tuning::sound::SoundRecord;
@@ -21,6 +22,21 @@ pub fn profile_path(config_path: &Path) -> PathBuf {
 pub fn run_path(profile_path: &Path) -> PathBuf {
     profile_path.with_file_name("cooling_run.json")
 }
+
+/// The parts that were deleted last, in case they are wanted back.
+pub fn deleted_path(profile_path: &Path) -> PathBuf {
+    profile_path.with_file_name("cooling_run_deleted.json")
+}
+
+/// Every part that keeps results of its own.
+pub const KEPT: [TuningPart; 6] = [
+    TuningPart::FansCpu,
+    TuningPart::Game,
+    TuningPart::Pump,
+    TuningPart::Sound,
+    TuningPart::Quick,
+    TuningPart::Modes,
+];
 
 fn description_path(profile_path: &Path) -> PathBuf {
     profile_path.with_file_name("cooling_setup.json")
@@ -80,6 +96,9 @@ pub struct StoredRun {
     /// The last quick calibration, while no newer Fans and CPU part exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick: Option<QuickRecord>,
+    /// The last check of the modes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modes: Option<TriedModes>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rooms: BTreeMap<TuningPart, RoomReadings>,
     /// Read before a part that has not finished yet.
@@ -99,7 +118,9 @@ impl StoredRun {
             TuningPart::Pump => self.pump.is_some() && record.pump_points.is_empty(),
             TuningPart::FansCpu | TuningPart::Whole => false,
             // These keep records of their own kind.
-            TuningPart::Sound | TuningPart::SoundCheck | TuningPart::Quick => true,
+            TuningPart::Sound | TuningPart::SoundCheck | TuningPart::Quick | TuningPart::Modes => {
+                true
+            }
         };
         let room = self.coming_rooms.remove(&part);
         // Even a part that measured nothing ran on the full test's fans.
@@ -131,7 +152,7 @@ impl StoredRun {
                     .take_if(|sound| !heard_these_fans(sound, &record.groups));
                 self.fans_cpu = Some(record);
             }
-            TuningPart::Sound | TuningPart::SoundCheck | TuningPart::Quick => {}
+            TuningPart::Sound | TuningPart::SoundCheck | TuningPart::Quick | TuningPart::Modes => {}
         }
         true
     }
@@ -150,8 +171,91 @@ impl StoredRun {
                 self.sound_started = None;
             }
             TuningPart::Quick => self.quick = None,
+            TuningPart::Modes => self.modes = None,
             TuningPart::SoundCheck => {}
         }
+    }
+
+    pub fn has(&self, part: TuningPart) -> bool {
+        match part {
+            TuningPart::FansCpu | TuningPart::Whole => self.fans_cpu.is_some(),
+            TuningPart::Game => self.game.is_some(),
+            TuningPart::Pump => self.pump.is_some(),
+            TuningPart::Sound => self.sound.is_some() || self.sound_started.is_some(),
+            TuningPart::Quick => self.quick.is_some(),
+            TuningPart::Modes => self.modes.is_some(),
+            TuningPart::SoundCheck => false,
+        }
+    }
+
+    /// Takes over what another holds of one part.
+    pub fn copy_part(&mut self, from: &Self, part: TuningPart) {
+        self.forget(part);
+        if let Some(room) = from.rooms.get(&part) {
+            self.rooms.insert(part, *room);
+        }
+        match part {
+            TuningPart::FansCpu | TuningPart::Whole => self.fans_cpu.clone_from(&from.fans_cpu),
+            TuningPart::Game => self.game.clone_from(&from.game),
+            TuningPart::Pump => self.pump.clone_from(&from.pump),
+            TuningPart::Sound => {
+                self.sound.clone_from(&from.sound);
+                self.sound_started.clone_from(&from.sound_started);
+            }
+            TuningPart::Quick => self.quick.clone_from(&from.quick),
+            TuningPart::Modes => self.modes.clone_from(&from.modes),
+            TuningPart::SoundCheck => {}
+        }
+    }
+
+    /// The fans a part was run on.
+    fn fans_of(&self, part: TuningPart) -> Option<Vec<(String, u8)>> {
+        let fans = |record: &RunRecord| -> Vec<(String, u8)> {
+            let groups = record.groups.iter();
+            groups
+                .map(|group| (group.device_id.clone(), group.fan_count))
+                .collect()
+        };
+        match part {
+            TuningPart::FansCpu | TuningPart::Whole => self.fans_cpu.as_ref().map(fans),
+            TuningPart::Game => self.game.as_ref().map(fans),
+            TuningPart::Pump => self.pump.as_ref().map(fans),
+            TuningPart::Sound => {
+                let record = self.sound.as_ref().or(self.sound_started.as_ref())?;
+                let groups = record.groups.iter();
+                Some(
+                    groups
+                        .map(|group| (group.device_id.clone(), group.fan_count))
+                        .collect(),
+                )
+            }
+            TuningPart::Quick => self.quick.as_ref().map(|quick| fans(&quick.heat)),
+            TuningPart::Modes => self.modes.as_ref().map(|tried| tried.groups.clone()),
+            TuningPart::SoundCheck => None,
+        }
+    }
+
+    /// The parts of a deleted run that would fit in beside what is here: no
+    /// newer test has taken their place, and they ran on the same fans.
+    pub fn missing_of(&self, deleted: &Self) -> Vec<TuningPart> {
+        let absent = |part: TuningPart| match part {
+            // One that was only begun does not stand in for a finished one.
+            TuningPart::Sound => self.sound.is_none(),
+            part => !self.has(part),
+        };
+        // A quick calibration checks up on the full test before it.
+        let outdated = |part: TuningPart| {
+            let full = self.fans_cpu.as_ref().map(|full| full.created_unix);
+            let quick = deleted.quick.as_ref().map(|quick| quick.heat.created_unix);
+            part == TuningPart::Quick && full.zip(quick).is_some_and(|(full, quick)| quick <= full)
+        };
+        let mut finished = KEPT.iter().filter(|part| !absent(**part));
+        let ours = finished.find_map(|part| self.fans_of(*part));
+        let ours = ours.or_else(|| KEPT.iter().find_map(|part| deleted.fans_of(*part)));
+        KEPT.into_iter()
+            .filter(|part| absent(*part) && deleted.has(*part) && !outdated(*part))
+            .filter(|part| deleted.fans_of(*part) == ours)
+            .collect()
     }
 
     /// Takes in a finished quick calibration. The full test stays: it knows
@@ -213,6 +317,10 @@ impl StoredRun {
                     .is_some_and(|heard| Some(heard) == self.sound.as_ref()),
             ),
             (TuningPart::Quick, self.quick.is_some()),
+            (
+                TuningPart::Modes,
+                self.modes.is_some() && (full || self.quick.is_some()),
+            ),
         ];
         kept.into_iter()
             .filter_map(|(part, there)| there.then_some(part))
@@ -227,6 +335,7 @@ impl StoredRun {
             TuningPart::Pump => self.pump.as_ref().map(|pump| pump.created_unix),
             TuningPart::Sound => self.sound.as_ref().map(SoundRecord::ended),
             TuningPart::Quick => self.quick.as_ref().map(|quick| quick.heat.created_unix),
+            TuningPart::Modes => self.modes.as_ref().map(|tried| tried.created_unix),
             _ => self.fans_cpu.as_ref().map(|fans| fans.created_unix),
         };
         let parts = self.parts().into_iter();
@@ -298,9 +407,9 @@ impl StoredRun {
     /// A reading taken before a part starts waits for that run to finish, so
     /// a cancelled one does not change what the last measurements say.
     pub fn note_room(&mut self, part: TuningPart, moment: RoomMoment, celsius: Option<f32>) {
-        // The quick calibration is not asked about, and a daemon from before
-        // it could not read a file that names it here.
-        if part == TuningPart::Quick {
+        // These are not asked about, and a daemon from before them could not
+        // read a file that names them here.
+        if matches!(part, TuningPart::Quick | TuningPart::Modes) {
             return;
         }
         match moment {
@@ -493,6 +602,7 @@ mod tests {
                 fan_count: 3,
                 min_percent: 11,
                 separate: false,
+                silent: Vec::new(),
             }],
             ..SoundRecord::default()
         };
@@ -523,6 +633,7 @@ mod tests {
                 fan_count: 3,
                 min_percent: 11,
                 separate: false,
+                silent: Vec::new(),
             }],
             done: vec![lianli_tuning::sound::Piece::Everything],
             held: percents
@@ -677,6 +788,7 @@ mod tests {
                 fan_count: 3,
                 min_percent: 11,
                 separate: false,
+                silent: Vec::new(),
             }],
             references: vec![take(Part::Reference, -70.0, 220)],
             takes: vec![take(

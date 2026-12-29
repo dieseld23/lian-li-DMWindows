@@ -1,7 +1,7 @@
 use super::*;
 use crate::conductor::{ExtraReading, PumpInfo};
 use crate::cooldown::COOLDOWN_MAX_SECONDS;
-use crate::limits::RAMP_LOUD_DB;
+use crate::limits::{HELD_FANS, RAMP_LOUD_DB};
 use crate::loudness::{db_to_power, power_to_db};
 use crate::sound_map::{merge_sound, sound_profile};
 use lianli_shared::sensors::SensorSource;
@@ -14,8 +14,8 @@ const BLADES: f32 = 9.0;
 /// A PC whose every part has a known loudness, a room around it, and an app
 /// that listens.
 enum Run {
-    Few(SoundRun),
-    Whole(WholeRun),
+    Few(Box<SoundRun>),
+    Whole(Box<WholeRun>),
 }
 
 impl Run {
@@ -82,6 +82,8 @@ struct Rig {
     frozen: Option<(usize, f64, f64)>,
     /// Two groups that amplify each other between two speeds, in rpm.
     clash: Option<(usize, usize, f32, f32)>,
+    /// They do so within this many rpm of each other.
+    clash_within: f32,
     /// The level at every tick since the listen began.
     series: Vec<f32>,
     /// A group that roars while it gains more than so many rpm in a second.
@@ -130,6 +132,7 @@ fn available(pump: bool) -> Available {
         }),
         card: None,
         logical_cores: 16,
+        heard: false,
     }
 }
 
@@ -141,9 +144,9 @@ impl Rig {
     fn new(counts: &[u8], checking: bool) -> Self {
         let run = if checking {
             let check = SoundRun::check(1, 100, groups(counts), available(true), None, None);
-            Run::Few(check.unwrap())
+            Run::Few(Box::new(check.unwrap()))
         } else {
-            Run::Whole(WholeRun::new(1, 100, plan(counts)).unwrap())
+            Run::Whole(Box::new(WholeRun::new(1, 100, plan(counts)).unwrap()))
         };
         Self {
             run,
@@ -158,6 +161,7 @@ impl Rig {
             rings: None,
             frozen: None,
             clash: None,
+            clash_within: 100.0,
             now: 0.0,
             fans: counts
                 .iter()
@@ -221,7 +225,7 @@ impl Rig {
             .filter(|(group, from, to, _)| (*from..*to).contains(&turns(*group)))
             .map_or(1.0, |(.., gain)| gain);
         let clash = self.clash.is_some_and(|(a, b, from, to)| {
-            (from..to).contains(&turns(a)) && (turns(a) - turns(b)).abs() < 100.0
+            (from..to).contains(&turns(a)) && (turns(a) - turns(b)).abs() < self.clash_within
         });
         let own = own * rings * if clash { 3.0 } else { 1.0 };
         let card = self.card_at_full * (self.card_rpm / 3000.0).powi(5);
@@ -1006,7 +1010,7 @@ fn wireless_fans_that_report_late_and_evenly_are_waited_for_and_no_longer() {
         vec![LEAST; 3],
     );
     let mut rig = Rig::new(&[2, 3, 3], false);
-    rig.run = Run::Few(run.unwrap());
+    rig.run = Run::Few(Box::new(run.unwrap()));
     rig.radio = true;
     let record = rig.record();
     assert!(record.takes.iter().all(|take| !take.missed));
@@ -1054,7 +1058,7 @@ fn a_part_that_is_stopped_goes_on_where_it_was() {
             before: Some(before.clone()),
             ..plan(&[2, 3])
         };
-        rig.run = Run::Whole(WholeRun::new(2, created, plan).unwrap());
+        rig.run = Run::Whole(Box::new(WholeRun::new(2, created, plan).unwrap()));
         let record = rig.record();
         (rig.now, record)
     };
@@ -1073,7 +1077,7 @@ fn groups_without_a_known_slowest_speed_are_raised_until_their_fans_turn() {
         minimums: None,
         ..plan(&[2, 3])
     };
-    rig.run = Run::Whole(WholeRun::new(1, 100, plan).unwrap());
+    rig.run = Run::Whole(Box::new(WholeRun::new(1, 100, plan).unwrap()));
     rig.stands_below = Some((1, 20));
     let record = rig.record();
     let least: Vec<u8> = record
@@ -1109,7 +1113,7 @@ fn the_cards_fans_are_heard_only_while_the_card_is_calm() {
         let mut rig = Rig::new(&[2], false);
         let mut plan = plan(&[2]);
         plan.available.card = Some(crate::conductor::CardInfo { min_percent: 30 });
-        rig.run = Run::Whole(WholeRun::new(1, 100, plan).unwrap());
+        rig.run = Run::Whole(Box::new(WholeRun::new(1, 100, plan).unwrap()));
         rig
     };
     let mut rig = with_card();
@@ -1152,7 +1156,7 @@ fn the_speeds_of_a_mode_are_played_and_measured() {
         playbacks: vec![playback.clone()],
         ..plan(&[2, 3])
     };
-    rig.run = Run::Whole(WholeRun::new(1, 100, plan).unwrap());
+    rig.run = Run::Whole(Box::new(WholeRun::new(1, 100, plan).unwrap()));
     let record = rig.record();
     assert_eq!(record.played.len(), 1);
     let played = &record.played[0];
@@ -1181,6 +1185,9 @@ fn two_groups_that_amplify_each_other_are_found_and_kept_apart() {
     assert_eq!(pair.len(), 1, "{found:?}");
     assert_eq!(pair[0].device_ids, ["wireless:00", "wireless:02"]);
     assert!(pair[0].low_percent <= 45 && pair[0].high_percent >= 50);
+    // It was also played with one of them faster, which keeps them quiet.
+    let apart = pair[0].apart_db.expect("they were heard apart");
+    assert!(apart < 1.0, "{apart}");
 
     let mut record = crate::profile::testkit::record();
     for (group, known) in record.groups.iter_mut().zip(&sound.groups) {
@@ -1203,6 +1210,135 @@ fn two_groups_that_amplify_each_other_are_found_and_kept_apart() {
             "{a} and {b} at {celsius}"
         );
     }
+}
+
+#[test]
+fn groups_that_stay_loud_a_little_apart_are_not_kept_apart_for_nothing() {
+    let curves = |within: f32| {
+        let mut rig = Rig::new(&[2, 3, 3], false);
+        rig.clash = Some((0, 2, 700.0, 1100.0));
+        rig.clash_within = within;
+        let sound = rig.record();
+        let clashes = sound_profile(&sound).clashes;
+        let pair = clashes.iter().find(|clash| !clash.pump).unwrap().clone();
+        let mut record = crate::profile::testkit::record();
+        for (group, known) in record.groups.iter_mut().zip(&sound.groups) {
+            group.device_id.clone_from(&known.device_id);
+            group.fan_count = known.fan_count;
+        }
+        merge_sound(&mut record, &sound);
+        let mut profile = crate::profile::build_profile_with_parts(record, None, Some(&sound));
+        (pair, profile.modes.swap_remove(0).groups)
+    };
+    let (helped, apart) = curves(100.0);
+    let (not_helped, together) = curves(400.0);
+    assert!(helped.apart_db.unwrap() < 1.0, "{helped:?}");
+    assert!(not_helped.apart_db.unwrap() > 3.0, "{not_helped:?}");
+    assert!(!not_helped.kept_apart);
+    assert_ne!(apart, together);
+}
+
+#[test]
+fn a_fan_whose_reports_stay_away_is_tried_again_and_never_called_silent() {
+    let alone = |output: &Output| matches!(&output.status.focus, Some(TuningFocus::Fan { device_id, fan: 0 }) if device_id == "wireless:01");
+    let run = |silent_for: f64| {
+        let mut rig = Rig::new(&[2, 3], false);
+        while !rig.outputs.last().is_some_and(alone) {
+            assert!(rig.tick().is_none());
+        }
+        rig.frozen = Some((1, rig.now + 2.0, rig.now + silent_for));
+        let record = rig.record();
+        let missed = record.takes.iter().filter(|take| take.missed).count();
+        (sound_profile(&record), missed)
+    };
+    // Silent during one try: the next one hears it.
+    let (once, missed) = run(35.0);
+    let fans = &once.groups[1].fans;
+    assert_eq!((fans.len(), missed), (3, 0));
+    assert!(fans.iter().all(|fan| !fan.unheard));
+    let full = |fan: usize| step(&fans[fan], 100);
+    assert!((full(0).added_db - full(1).added_db).abs() < 1.0);
+
+    // Silent through all of them: it says so, and the others still count,
+    // whichever fan each slot turns out to drive.
+    let mut rewired = Rig::new(&[3, 3], false);
+    rewired.wiring = [2, 1, 0, 3];
+    while !rewired.outputs.last().is_some_and(alone) {
+        assert!(rewired.tick().is_none());
+    }
+    rewired.frozen = Some((1, rewired.now + 2.0, rewired.now + 200.0));
+    let record = rewired.record();
+    assert!(record.groups[1].separate);
+    let unheard: Vec<bool> = sound_profile(&record).groups[1]
+        .fans
+        .iter()
+        .map(|fan| fan.unheard)
+        .collect();
+    assert_eq!(
+        unheard.iter().filter(|unheard| **unheard).count(),
+        1,
+        "{unheard:?}"
+    );
+    // A close look added later still tells the fans apart, and hears it.
+    let added = enhanced(&[3, 3], Some(record), 3 * 24 * 3600).record();
+    let fans = &sound_profile(&added).groups[1].fans;
+    assert!(fans.iter().all(|fan| !fan.unheard), "{fans:?}");
+
+    let (never, _) = run(200.0);
+    let fans = &never.groups[1].fans;
+    assert_eq!(fans.len(), 3);
+    assert!(fans[0].unheard, "{:?}", fans[0]);
+    assert!(!fans[1].unheard && !fans[2].unheard);
+}
+
+#[test]
+fn a_close_look_goes_where_the_noise_jumps() {
+    let mut rig = enhanced(&[2, 3], None, 100);
+    // Four times the noise from 1450 rpm on: between 70% and 75%.
+    rig.rings = Some((1, 1450.0, 3000.0, 4.0));
+    let record = rig.record();
+    let held: Vec<u8> = record
+        .held
+        .iter()
+        .filter_map(|take| match take.part {
+            Part::Group { group: 1, percent } => Some(percent),
+            _ => None,
+        })
+        .collect();
+    assert!(held.contains(&75), "{held:?}");
+    assert!(held.len() <= HELD_FANS.len() + 4, "{held:?}");
+    assert!(held.windows(2).all(|pair| pair[0] < pair[1]), "{held:?}");
+}
+
+#[test]
+fn a_steady_look_replaces_what_a_glide_was_unsure_of() {
+    let mut first = Rig::new(&[2, 3], false);
+    let mut plain = first.record();
+    let of = |record: &SoundRecord| {
+        let mut takes = record.takes.iter();
+        let part = Part::Group {
+            group: 1,
+            percent: 80,
+        };
+        takes.find(|take| take.part == part).cloned().unwrap()
+    };
+    let right = of(&plain).added_db();
+    for take in &mut plain.takes {
+        if matches!(
+            take.part,
+            Part::Group {
+                group: 1,
+                percent: 80
+            }
+        ) {
+            take.level_db += 9.0;
+            take.unsure = true;
+        }
+    }
+    let record = enhanced(&[2, 3], Some(plain), 3 * 24 * 3600).record();
+    let settled = of(&record);
+    assert!(!settled.unsure);
+    assert!((settled.added_db() - right).abs() < 0.5, "{settled:?}");
 }
 
 #[test]
@@ -1247,7 +1383,7 @@ fn single_fans_heard_before_a_stop_still_count_after_it() {
         before: Some(*before),
         ..plan(&[3])
     };
-    again.run = Run::Whole(WholeRun::new(2, 1_000, plan).unwrap());
+    again.run = Run::Whole(Box::new(WholeRun::new(2, 1_000, plan).unwrap()));
     let record = again.record();
     assert!(record.groups[0].separate);
     assert_eq!(sound_profile(&record).groups[0].fans.len(), 3);
@@ -1267,7 +1403,7 @@ fn a_pump_or_a_card_that_did_not_follow_is_not_taken_for_silent() {
     let mut rig = Rig::new(&[2], false);
     let mut plan = plan(&[2]);
     plan.available.card = Some(crate::conductor::CardInfo { min_percent: 30 });
-    rig.run = Run::Whole(WholeRun::new(1, 100, plan).unwrap());
+    rig.run = Run::Whole(Box::new(WholeRun::new(1, 100, plan).unwrap()));
     rig.pump_stands = true;
     rig.card_stands = true;
     let record = rig.record();
@@ -1303,7 +1439,7 @@ fn a_cards_slowest_speed_is_heard_while_it_runs_at_it() {
     let mut rig = Rig::new(&[2], false);
     let mut plan = plan(&[2]);
     plan.available.card = Some(crate::conductor::CardInfo { min_percent: 30 });
-    rig.run = Run::Whole(WholeRun::new(1, 100, plan).unwrap());
+    rig.run = Run::Whole(Box::new(WholeRun::new(1, 100, plan).unwrap()));
     rig.card_at_full = 1e-4;
     let card = heard(&mut rig).card.unwrap();
     let slowest = &card.steps[0];
@@ -1319,7 +1455,7 @@ fn enhanced(counts: &[u8], before: Option<SoundRecord>, created: u64) -> Rig {
         before,
         ..plan(counts)
     };
-    rig.run = Run::Whole(WholeRun::new(2, created, plan).unwrap());
+    rig.run = Run::Whole(Box::new(WholeRun::new(2, created, plan).unwrap()));
     rig
 }
 
@@ -1335,7 +1471,11 @@ fn an_enhanced_part_holds_still_while_it_looks_closely() {
         Part::Group { group: 1, percent } => Some(*percent),
         _ => None,
     });
-    assert_eq!(group, [40, 50, 60, 70, 80, 90, 100]);
+    let base = [40, 50, 60, 70, 80, 90, 100];
+    assert!(
+        base.iter().all(|percent| group.contains(percent)),
+        "{group:?}"
+    );
     let pump = percents(&|part| match part {
         Part::Pump { percent } => Some(*percent),
         _ => None,
@@ -1424,7 +1564,9 @@ fn a_close_look_is_added_to_a_part_that_was_finished_before() {
     let day = 24 * 3600;
     let mut rig = enhanced(&[2, 3], Some(plain.clone()), 3 * day);
     let record = rig.record();
-    assert_eq!(record.takes, plain.takes);
+    let parts =
+        |record: &SoundRecord| -> Vec<Part> { record.takes.iter().map(|take| take.part).collect() };
+    assert_eq!(parts(&record), parts(&plain));
     assert!(record.held.len() > 20);
     assert!(record.ended_unix > Some(3 * day));
     let mut whole = enhanced(&[2, 3], None, 100);
@@ -1495,7 +1637,7 @@ fn a_close_look_is_drawn_and_knows_how_many_blades_a_fan_has() {
     })
     .unwrap();
     assert_eq!(group.blades, Some(BLADES as u8));
-    assert_eq!(group.rows.len(), 7);
+    assert!(group.rows.len() >= 7);
     assert!(group
         .rows
         .windows(2)

@@ -79,6 +79,8 @@ pub enum TuningPart {
     /// listen, then the CPU at full load. A stand-in for the full test, or a
     /// check-up after one.
     Quick,
+    /// Each mode followed at full and at medium load, as it would be in use.
+    Modes,
 }
 
 /// How the microphone was set while it listened. Loudness from two tests
@@ -150,6 +152,8 @@ pub enum TuningPhase {
     Soak,
     /// Nothing is loaded, and one part of the PC at a time is listened to.
     Sound,
+    /// A mode is followed under load.
+    Modes,
     Cooldown,
 }
 
@@ -471,6 +475,48 @@ pub enum TuningFocus {
         mode: CoolingMode,
         cpu_c: u8,
     },
+    /// A mode followed under load.
+    Trial {
+        mode: CoolingMode,
+        load: CheckedLoad,
+    },
+}
+
+/// How busy the CPU is while a mode is tried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckedLoad {
+    Full,
+    Medium,
+}
+
+/// What a mode did when it was tried, beside what was worked out for the
+/// speeds it settled at.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModeCheck {
+    pub mode: CoolingMode,
+    pub load: CheckedLoad,
+    /// One per group, in profile order.
+    pub speeds: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pump_percent: Option<u8>,
+    pub cpu_c: f32,
+    /// Percent of its power the CPU gave up against every fan at full speed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost_power_percent: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_lost_percent: Option<f32>,
+    /// Decibels above the PC at its slowest. Missing without a microphone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loudness_db: Option<f32>,
+    /// Missing while the loudness of the fans is only estimated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_loudness_db: Option<f32>,
+    /// A temperature passed its limit and the mode was stopped there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub limit_reached: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
 }
 
 /// What a test drives everything at, in percent.
@@ -883,6 +929,9 @@ pub struct PartSound {
     pub steps: Vec<SoundStep>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tones: Vec<PartTone>,
+    /// It never told that it got to its speed, so what it sounds like is not known.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unheard: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -923,6 +972,10 @@ pub struct SoundClash {
     /// Quiet and Balanced give these groups speeds that are never alike there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept_apart: bool,
+    /// How much louder they still are there with the quieter group a little
+    /// faster. Missing where that was not listened to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart_db: Option<f32>,
 }
 
 /// How loud the speeds of a mode were when they were played.
@@ -1047,6 +1100,9 @@ pub struct CoolingProfile {
     /// Board and drive temperatures that depend on a fan group.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub helps: Vec<PartHelp>,
+    /// The modes on offer as they were tried on this PC.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<ModeCheck>,
     /// Where those temperatures are read, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub part_sources: BTreeMap<String, SensorSource>,
@@ -1090,6 +1146,9 @@ pub struct CoolingProfileView {
     /// A finished Sound part may still be given its close look.
     #[serde(default)]
     pub sound_addable: bool,
+    /// Deleted parts that can still be brought back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deleted: Vec<TuningPart>,
 }
 
 #[cfg(test)]
@@ -1321,6 +1380,7 @@ mod tests {
             sound: None,
             loads: Vec::new(),
             helps: Vec::new(),
+            checks: Vec::new(),
             part_sources: BTreeMap::new(),
             part_dates: BTreeMap::from([(TuningPart::FansCpu, 1_798_000_000)]),
             imported: Some(ImportedSet {

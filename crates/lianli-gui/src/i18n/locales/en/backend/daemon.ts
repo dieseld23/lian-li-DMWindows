@@ -247,9 +247,10 @@ export default {
     noMicrophone: "The Sound part and its check need a microphone",
     noPump: "The Pump part needs one pump that this app controls and that reports its speed",
     gameNeedsFansPart: "Run the Fans and CPU part first, with the same fans connected",
+    modeSensorMissing: "A temperature that a mode follows cannot be read now, so the modes cannot be tried",
     graphicsUnreadable: "The graphics card's temperature and load cannot be read, so the Game part cannot run",
     runActive: "Wait for the calibration to finish before applying a mode",
-    deleteWhileRunning: "Wait for the test to finish before deleting results",
+    deleteWhileRunning: "Wait for the test to finish before changing results",
     noProfile: "Run a calibration first",
     unknownRun: "That calibration is not running",
     abort: {
@@ -277,6 +278,8 @@ export default {
       soundLoudestPump: "The pump is the loudest part at full speed: it makes the PC {db} dB louder than at its slowest",
       soundFanLouder:
         "Fan {fan} of {group} sounds {db} dB louder than the others in its group. It may be nearest to the microphone, or worn",
+      soundFanUnheard:
+        "Fan {fan} of {group} never reported its full speed while it ran alone, so nothing is said about how it sounds. Run the Sound part again to hear it",
       soundFanTone:
         "Fan {fan} of {group} makes a tone the others do not, near {hz} Hz at full speed. That can be a worn bearing or something touching it",
       soundAmplified:

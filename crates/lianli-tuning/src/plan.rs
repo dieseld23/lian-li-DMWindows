@@ -52,6 +52,29 @@ pub fn heat_points(group_min: &[u8], depth: TuningDepth) -> Vec<Vec<u8>> {
     unique
 }
 
+/// The full-load points of a PC without a liquid reading: every fan at full,
+/// then each group at full with the others slow, then every fan at the middle
+/// speed, which also lets the cooler shed the slow points' heat. A CPU there answers with watts, and one group slowed beside fast ones
+/// moves them no more than two equal runs differ. One fast group beside slow
+/// ones shows plainly, at speeds near those a mode runs at.
+pub fn raised_points(group_min: &[u8]) -> Vec<Vec<u8>> {
+    let at_least = |percent: u8| -> Vec<u8> {
+        let each = group_min.iter();
+        each.map(|min| (*min).max(percent)).collect()
+    };
+    let low = at_least(HEAT_LOW_PERCENT);
+    let mut points = vec![vec![100; group_min.len()]];
+    if group_min.len() > 1 {
+        points.extend((0..group_min.len()).map(|raised| {
+            let mut speeds = low.clone();
+            speeds[raised] = 100;
+            speeds
+        }));
+    }
+    points.push(at_least(HEAT_MID_PERCENT));
+    points
+}
+
 struct Pace {
     baseline: u32,
     idle: u32,
@@ -75,9 +98,8 @@ const SWEEP_STEP_SECONDS: u32 = 11;
 const LISTEN_SECONDS: u32 = 5;
 const GPU_POINT_SECONDS: u32 = 170;
 const COOLDOWN_SECONDS: u32 = 60;
-/// The CPU step's points beyond the fan points. With a liquid reading:
-/// the first one again and the part-load point. Without: the part-load
-/// reference, every fan slow at full load, and the first one again.
+/// The CPU step's points beyond the fan points: the first one again and the
+/// part-load point, and without a liquid reading every fan slow at full load.
 pub fn cpu_extra_points(no_liquid_reading: bool) -> u32 {
     if no_liquid_reading {
         3
@@ -86,33 +108,69 @@ pub fn cpu_extra_points(no_liquid_reading: bool) -> u32 {
     }
 }
 
+/// What the length of a run depends on besides its options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    pub groups: usize,
+    /// The PC has no liquid reading.
+    pub long_cpu_points: bool,
+    /// Several groups blow in and several out, so running one side fast
+    /// says something that raising one group does not.
+    pub airflow_pair: bool,
+    /// The Sound part has said how fast the fans can turn unheard.
+    pub heard: bool,
+}
+
+/// The lighter loads of a Fans and CPU part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lighter {
+    Medium,
+    Light,
+}
+
 /// A Fans and CPU part's points beyond the CPU step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FansExtras {
     pub balance: bool,
     pub ladder_middle: bool,
+    /// Whether light load is also tried with every fan at its slowest.
+    pub slowest: bool,
     pub left_out: Vec<LeftOut>,
 }
 
 impl FansExtras {
-    /// Two loads, each with every fan at full, at the slow point speed and at
-    /// its minimum, and between them at the middle speed where time allows.
+    /// The speeds at one load, fastest first, so a limit is met before a
+    /// slower speed is tried. The first comes again at the end: the air the
+    /// PC draws in changes by degrees while they are measured.
+    pub fn ladder(&self, load: Lighter) -> Vec<u8> {
+        let mut speeds = vec![100];
+        if self.ladder_middle {
+            speeds.push(HEAT_MID_PERCENT);
+        }
+        speeds.push(HEAT_LOW_PERCENT);
+        if self.slowest && load == Lighter::Light {
+            speeds.push(0);
+        }
+        speeds.push(100);
+        speeds
+    }
+
     pub fn points(&self) -> u32 {
-        let ladder = if self.ladder_middle { 8 } else { 6 };
-        ladder + if self.balance { 2 } else { 0 }
+        let ladders = [Lighter::Medium, Lighter::Light].map(|load| self.ladder(load).len() as u32);
+        ladders.iter().sum::<u32>() + if self.balance { 2 } else { 0 }
     }
 }
 
-/// `roles_known`: at least one group is an intake and one an exhaust.
-pub fn fans_extras(
-    groups: usize,
-    options: &TuningOptions,
-    long_cpu_points: bool,
-    roles_known: bool,
-) -> FansExtras {
+pub fn fans_extras(options: &TuningOptions, layout: Layout) -> FansExtras {
+    let Layout {
+        groups,
+        long_cpu_points,
+        ..
+    } = layout;
     let mut extras = FansExtras {
-        balance: roles_known,
+        balance: layout.airflow_pair,
         ladder_middle: true,
+        slowest: !layout.heard,
         left_out: Vec::new(),
     };
     let base = run_seconds(groups, options, long_cpu_points);
@@ -146,13 +204,12 @@ fn extras_seconds(extras: &FansExtras, long_cpu_points: bool) -> u32 {
     extras.points() * pace(long_cpu_points).cpu_point + SETTLE_SECONDS as u32
 }
 
-/// `long_cpu_points`: the PC has no liquid reading.
-pub fn estimated_seconds(
-    groups: usize,
-    options: &TuningOptions,
-    long_cpu_points: bool,
-    roles_known: bool,
-) -> u32 {
+pub fn estimated_seconds(options: &TuningOptions, layout: Layout) -> u32 {
+    let Layout {
+        groups,
+        long_cpu_points,
+        ..
+    } = layout;
     let base = run_seconds(groups, options, long_cpu_points);
     match options.part {
         TuningPart::Pump => {
@@ -169,9 +226,13 @@ pub fn estimated_seconds(
                 + listened
                 + COOLDOWN_SECONDS
         }
-        TuningPart::Whole | TuningPart::Sound | TuningPart::SoundCheck | TuningPart::Quick => base,
+        TuningPart::Whole
+        | TuningPart::Sound
+        | TuningPart::SoundCheck
+        | TuningPart::Quick
+        | TuningPart::Modes => base,
         TuningPart::FansCpu => {
-            let extras = fans_extras(groups, options, long_cpu_points, roles_known);
+            let extras = fans_extras(options, layout);
             base + extras_seconds(&extras, long_cpu_points)
         }
         TuningPart::Game => base + GPU_POINT_SECONDS + SOAK_SECONDS as u32 + SETTLE_SECONDS as u32,
@@ -237,6 +298,21 @@ mod tests {
     }
 
     #[test]
+    fn at_full_load_each_group_runs_fast_beside_slow_ones() {
+        assert_eq!(
+            raised_points(&[11, 40, 11]),
+            [
+                [100, 100, 100],
+                [100, 40, 30],
+                [30, 100, 30],
+                [30, 40, 100],
+                [60, 60, 60],
+            ]
+        );
+        assert_eq!(raised_points(&[11]), [[100], [60]]);
+    }
+
+    #[test]
     fn single_group_plan_has_no_duplicates() {
         assert_eq!(
             heat_points(&[11], TuningDepth::Quick),
@@ -284,7 +360,7 @@ mod tests {
             microphone: None,
         };
         let estimated_seconds = |groups, options: &TuningOptions, long| {
-            super::estimated_seconds(groups, options, long, false)
+            super::estimated_seconds(options, layout(groups, long))
         };
         assert!(estimated_seconds(3, &quick, false) < estimated_seconds(3, &thorough, false));
         assert!(estimated_seconds(3, &quick, false) > 20 * 60);
@@ -315,6 +391,15 @@ mod tests {
         );
     }
 
+    fn layout(groups: usize, long_cpu_points: bool) -> Layout {
+        Layout {
+            groups,
+            long_cpu_points,
+            airflow_pair: false,
+            heard: false,
+        }
+    }
+
     fn part(part: TuningPart) -> TuningOptions {
         TuningOptions {
             part,
@@ -331,8 +416,12 @@ mod tests {
     #[test]
     fn a_fans_part_that_would_run_too_long_leaves_out_the_airflow_pair_then_the_middle_speeds() {
         let fans = part(TuningPart::FansCpu);
-        let extras = |groups| fans_extras(groups, &fans, true, true);
-        assert_eq!(extras(3).points(), 10);
+        let paired = |groups| Layout {
+            airflow_pair: true,
+            ..layout(groups, true)
+        };
+        let extras = |groups| fans_extras(&fans, paired(groups));
+        assert_eq!(extras(3).points(), 11);
         assert!(extras(3).left_out.is_empty());
         assert_eq!(extras(5).left_out, [LeftOut::AirflowBalance]);
         assert_eq!(
@@ -340,23 +429,40 @@ mod tests {
             [LeftOut::AirflowBalance, LeftOut::LadderMiddle]
         );
         for groups in 1..=7 {
-            assert!(estimated_seconds(groups, &fans, true, true) <= FANS_PART_BUDGET_SECONDS);
+            assert!(estimated_seconds(&fans, paired(groups)) <= FANS_PART_BUDGET_SECONDS);
         }
-        // Not knowing which way the fans blow is no time saved.
-        assert!(fans_extras(3, &fans, true, false).left_out.is_empty());
-        assert_eq!(fans_extras(3, &fans, true, false).points(), 8);
+        // A pair that would say nothing new is no time saved.
+        assert!(fans_extras(&fans, layout(3, true)).left_out.is_empty());
+        assert_eq!(fans_extras(&fans, layout(3, true)).points(), 9);
+    }
+
+    #[test]
+    fn the_slowest_speed_is_only_tried_while_nobody_knows_what_can_be_heard() {
+        let fans = part(TuningPart::FansCpu);
+        let extras = |heard| {
+            let layout = Layout {
+                heard,
+                ..layout(3, true)
+            };
+            fans_extras(&fans, layout)
+        };
+        assert_eq!(extras(false).ladder(Lighter::Light), [100, 60, 30, 0, 100]);
+        assert_eq!(extras(true).ladder(Lighter::Light), [100, 60, 30, 100]);
+        for heard in [false, true] {
+            assert_eq!(extras(heard).ladder(Lighter::Medium), [100, 60, 30, 100]);
+        }
     }
 
     #[test]
     fn each_part_counts_only_its_own_steps() {
-        let seconds = |which| estimated_seconds(3, &part(which), true, false);
+        let seconds = |which| estimated_seconds(&part(which), layout(3, true));
         let quick = TuningOptions {
             include_gpu: false,
             ..part(TuningPart::Whole)
         };
         assert_eq!(
-            seconds(TuningPart::FansCpu) - estimated_seconds(3, &quick, true, false),
-            8 * 400 + 300
+            seconds(TuningPart::FansCpu) - estimated_seconds(&quick, layout(3, true)),
+            9 * 400 + 300
         );
         assert_eq!(
             seconds(TuningPart::Game),

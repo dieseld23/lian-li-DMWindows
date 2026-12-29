@@ -7,12 +7,13 @@ use super::gather::{gather, Try};
 use super::*;
 use crate::glide::{cut, turning, Cut, Glide};
 use crate::limits::{
-    CARD_BUSY_PERCENT, CARD_WARM_C, GLIDE_FAN_WAY_S, GLIDE_TOP_S, GLIDE_WAY_S, HELD_CARD,
-    HELD_FANS, HELD_LISTEN_SECONDS, HELD_PUMP, PIECE_REPEATS, PLAYED_LISTEN_SECONDS,
+    APART_PERCENT, CARD_BUSY_PERCENT, CARD_WARM_C, GLIDE_FAN_WAY_S, GLIDE_TOP_S, GLIDE_WAY_S,
+    HELD_CARD, HELD_FANS, HELD_LISTEN_SECONDS, HELD_PUMP, PIECE_REPEATS, PLAYED_LISTEN_SECONDS,
     RAMP_FROM_PERCENT, RAMP_LEAD_SECONDS, RAMP_LOUD_DB, RAMP_SECONDS, RAMP_TAIL_SECONDS,
     RAMP_TO_PERCENT, REFERENCE_LISTEN_SECONDS, SENSOR_LOSS_SECONDS, SOUND_ADD_SECONDS,
     SOUND_RESUME_SECONDS,
 };
+use crate::sound_map::amplified_pairs;
 use crate::sweep::all_spin;
 use lianli_shared::tuning::CoolingMode;
 
@@ -28,6 +29,14 @@ const RAISE_TO: [u8; 3] = [18, 25, 35];
 const TOOK_PART: f32 = 1.3;
 /// And a pump, whose range is narrower, or a card's fans less than this.
 const LINE_MOVED: f32 = 1.15;
+/// A fan that reported less than this share of what it turned at in its group
+/// did not get to its speed, or did not say so.
+const REACHED: f32 = 0.7;
+/// Neighbouring speeds this far apart in loudness are worth holding.
+const JUMP_DB: f32 = 3.0;
+const MOST_JUMPS_HELD: usize = 4;
+/// No more pairs than this are listened to again.
+const MOST_APART: usize = 3;
 /// A report from before this may still be of what ran last.
 const REPORTS_COUNT_FROM_S: f32 = 2.0;
 
@@ -62,6 +71,10 @@ pub enum Piece {
     Pair {
         first: usize,
         second: usize,
+    },
+    /// The nth pair that was found to amplify each other, one a little faster.
+    Apart {
+        index: usize,
     },
     Card,
     Fan {
@@ -183,6 +196,8 @@ struct Pending {
     /// Per take, its level on each way.
     heard: Vec<Vec<f32>>,
     played: Vec<PlayedTake>,
+    /// The fan never told that it got to its speed.
+    unheard: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -208,6 +223,8 @@ pub struct WholeRun {
     rest_pump: Option<u16>,
     /// Which fan answered to each slot tried, per group.
     answered: Vec<Vec<usize>>,
+    /// The pairs that amplify each other: the slower one, the faster one.
+    apart: Vec<(usize, usize)>,
     stage: Option<WholeStage>,
     commanded: Speeds,
     card: Option<u8>,
@@ -247,6 +264,10 @@ fn pieces(
         let seconds = (first + 1..count).filter(|_| count > 2);
         pieces.extend(seconds.map(|second| Piece::Pair { first, second }));
     }
+    if count > 1 {
+        let pairs = (count * (count - 1) / 2).min(MOST_APART);
+        pieces.extend((0..pairs).map(|index| Piece::Apart { index }));
+    }
     pieces.extend(card.then_some(Piece::Card));
     pieces.extend((0..playbacks).map(|index| Piece::Played { index }));
     pieces.extend((0..count).map(|group| Piece::Ramp { group }));
@@ -276,6 +297,13 @@ fn pieces(
     pieces
 }
 
+/// Whether each fan of the group followed a command of its own, or kept
+/// silent about it.
+fn tells_apart(group: &SoundGroup, answered: &[usize]) -> bool {
+    let known = answered.len() + group.silent.len();
+    !answered.is_empty() && known == usize::from(group.fan_count).min(SLOTS)
+}
+
 fn piece_seconds(piece: Piece) -> u32 {
     let around = LEAD_S as u32 + TAIL_S as u32 + u32::from(REFERENCE_LISTEN_SECONDS) + 3;
     let glide = |way: f32| (2.0 * way + GLIDE_TOP_S) as u32;
@@ -283,6 +311,8 @@ fn piece_seconds(piece: Piece) -> u32 {
         Piece::Fan { .. } => around + glide(GLIDE_FAN_WAY_S),
         Piece::Ramp { .. } => 60,
         Piece::Played { .. } => 35,
+        // Most groups do not amplify each other, and then it is left out.
+        Piece::Apart { .. } => 0,
         Piece::Held { what } => {
             let (speeds, settling) = match what {
                 Held::Quiet => (1, 0),
@@ -378,6 +408,7 @@ impl WholeRun {
                     fan_count: group.fan_count,
                     min_percent: *least,
                     separate: false,
+                    silent: Vec::new(),
                 })
                 .collect(),
             microphone,
@@ -465,6 +496,7 @@ impl WholeRun {
             rest_rpm: Vec::new(),
             rest_pump: None,
             answered,
+            apart: Vec::new(),
             stage: None,
             commanded,
             card: None,
@@ -641,6 +673,10 @@ impl WholeRun {
                 vec![group]
             }
             Piece::Pair { first, second } => vec![first, second],
+            Piece::Apart { index } => self
+                .apart
+                .get(index)
+                .map_or_else(Vec::new, |(slower, faster)| vec![*slower, *faster]),
             Piece::Pump | Piece::Card | Piece::Played { .. } | Piece::Held { .. } => Vec::new(),
         }
     }
@@ -675,6 +711,11 @@ impl WholeRun {
             let speed = whole.max(self.minimums[group]);
             match piece {
                 Piece::Fan { fan, .. } => speeds.fans[group][fan] = speed,
+                Piece::Apart { index }
+                    if self.apart.get(index).is_some_and(|pair| pair.1 == group) =>
+                {
+                    speeds.fans[group] = [(speed + APART_PERCENT).min(100); SLOTS];
+                }
                 _ => speeds.fans[group] = [speed; SLOTS],
             }
         }
@@ -705,13 +746,19 @@ impl WholeRun {
     fn start_piece(&mut self, now: f64) -> Option<Outcome> {
         let Some(piece) = self.current() else {
             for (group, answered) in self.record.groups.iter_mut().zip(&self.answered) {
-                group.separate |= !answered.is_empty()
-                    && answered.len() == usize::from(group.fan_count).min(SLOTS);
+                group.separate |= tells_apart(group, answered);
             }
             self.record.ended_unix = Some(self.begun_unix + self.since_start(now) as u64);
             self.stage = Some(WholeStage::Done);
             return Some(Outcome::Sounded(Box::new(self.record.clone())));
         };
+        if let Piece::Apart { index } = piece {
+            self.apart = amplified_pairs(&self.record);
+            if index >= self.apart.len() {
+                self.finish_piece(piece);
+                return self.start_piece(now);
+            }
+        }
         self.stage = Some(match piece {
             Piece::Ramp { group }
                 if self.ramp_from(group) + RAMP_FROM_PERCENT > RAMP_TO_PERCENT =>
@@ -758,7 +805,13 @@ impl WholeRun {
         match what {
             Held::Quiet => vec![0],
             Held::Everything => above(self.minimums.iter().copied().min().unwrap_or(0), &HELD_FANS),
-            Held::Group { group } => above(self.minimums[group], &HELD_FANS),
+            Held::Group { group } => {
+                let mut speeds = above(self.minimums[group], &HELD_FANS);
+                speeds.extend(self.jumps(group));
+                speeds.sort_unstable();
+                speeds.dedup();
+                speeds
+            }
             Held::Pump => HELD_PUMP.to_vec(),
             Held::Card => {
                 let card = self.available.card.as_ref();
@@ -767,9 +820,65 @@ impl WholeRun {
             }
             // Only fans that were found to follow their own command.
             Held::Fan { group, .. } => {
-                let count = usize::from(self.groups[group].fan_count).min(SLOTS);
-                let separate = self.answered[group].len() == count;
+                let separate = tells_apart(&self.record.groups[group], &self.answered[group]);
                 above(self.minimums[group], if separate { &[100] } else { &[] })
+            }
+        }
+    }
+
+    /// The speeds of a group on either side of a jump in loudness, and those
+    /// the glide left unsure: where a steady listen says most.
+    fn jumps(&self, group: usize) -> Vec<u8> {
+        let mut heard: Vec<(u8, f32, bool)> = self
+            .record
+            .takes
+            .iter()
+            .filter_map(|take| match take.part {
+                Part::Group { group: of, percent } if of == group => {
+                    Some((percent, take.added_db(), take.unsure || take.missed))
+                }
+                _ => None,
+            })
+            .collect();
+        heard.sort_by_key(|(percent, ..)| *percent);
+        let mut worth: Vec<(f32, u8)> = Vec::new();
+        for pair in heard.windows(2) {
+            let jump = (pair[1].1 - pair[0].1).abs();
+            if jump >= JUMP_DB {
+                worth.extend(pair.iter().map(|(percent, ..)| (jump, *percent)));
+            }
+        }
+        let unsure = heard.iter().filter(|(_, _, unsure)| *unsure);
+        worth.extend(unsure.map(|(percent, ..)| (0.0, *percent)));
+        worth.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut speeds = Vec::new();
+        for (_, percent) in worth {
+            if !HELD_FANS.contains(&percent) && !speeds.contains(&percent) {
+                speeds.push(percent);
+            }
+        }
+        speeds.truncate(MOST_JUMPS_HELD);
+        speeds
+    }
+
+    /// Twenty steady seconds say more than a moment on the way past. A noise
+    /// from outside only ever adds, so of two sure levels the lower one stays.
+    fn settle_by_close_look(&mut self, held: &[HeldTake]) {
+        for look in held.iter().filter(|look| look.reached && !look.unsure) {
+            let Part::Group { group, .. } = look.part else {
+                continue;
+            };
+            let mut takes = self.record.takes.iter_mut();
+            let Some(take) = takes.find(|take| take.part == look.part) else {
+                continue;
+            };
+            let added = look.level_db - look.reference_db;
+            let doubtful = take.unsure || take.missed;
+            if doubtful || added < take.level_db - take.reference_db {
+                take.level_db = take.reference_db + added.max(0.0);
+                take.unsure = false;
+                take.missed = false;
+                take.rpm[group].clone_from(&look.rpm[group]);
             }
         }
     }
@@ -891,6 +1000,7 @@ impl WholeRun {
             self.stage = Some(self.hold(holding.what, holding.percents, next, holding.takes, now));
             return;
         }
+        self.settle_by_close_look(&holding.takes);
         self.record.held.extend(holding.takes);
         self.finish_piece(Piece::Held { what: holding.what });
         self.stage = Some(self.rest(now));
@@ -1141,6 +1251,15 @@ impl WholeRun {
             self.rest_rpm.clone_from(&look.rpm);
             self.rest_pump = look.pump_rpm;
         }
+        if self.pending.as_ref().is_some_and(|pending| pending.unheard)
+            && self.repeats < PIECE_REPEATS
+        {
+            self.pending = None;
+            self.opening = Some(look.clone());
+            self.record.references.push(look);
+            self.repeats += 1;
+            return self.start_piece(now);
+        }
         self.record.references.push(look.clone());
         let opening = self.opening.replace(look.clone());
         let (Some(pending), Some(opening), Some(piece)) =
@@ -1304,10 +1423,32 @@ impl WholeRun {
                 self.minimums[*group] < 70 && !(0..fans).any(|fan| gained(*group, fan))
             });
         let mut answering = None;
-        if let Piece::Fan { group, .. } = piece {
+        let mut unheard = false;
+        if let Piece::Fan { group, fan: slot } = piece {
             let faster: Vec<usize> = (0..turned[group].len())
                 .filter(|fan| gained(group, *fan))
                 .collect();
+            // Its group told of no change at all while it should have sped
+            // up: the radio was silent, not the fan.
+            let top_s = glide.way_s;
+            let told = |(at, _): &&(f32, Vec<u16>)| (top_s * 0.5..).contains(at);
+            let silent = faster.is_empty() && !reports.fans[group].iter().any(|r| told(&r));
+            if silent {
+                let silent = &mut self.record.groups[group].silent;
+                if self.repeats == PIECE_REPEATS && !silent.contains(&slot) {
+                    silent.push(slot);
+                }
+                return Pending {
+                    unheard: true,
+                    ..Pending::default()
+                };
+            }
+            if let [only] = faster[..] {
+                let top = turned[group][only].last().copied().unwrap_or(0.0);
+                unheard = self
+                    .rpm_in_its_group(group, only)
+                    .is_some_and(|usual| top < REACHED * usual);
+            }
             match faster[..] {
                 [only] if !self.answered[group].contains(&only) => {
                     self.answered[group].push(only);
@@ -1361,6 +1502,14 @@ impl WholeRun {
                     second,
                     percent,
                 },
+                Piece::Apart { index } => {
+                    let (slower, faster) = self.apart[index];
+                    Part::Apart {
+                        slower,
+                        faster,
+                        percent,
+                    }
+                }
                 Piece::Card => Part::Card { percent },
                 Piece::Fan { group, fan } => Part::Fan {
                     group,
@@ -1406,14 +1555,26 @@ impl WholeRun {
                 tones: step.tones,
                 spectrum_db: step.spectrum_db,
                 unsure: false,
-                missed: still,
+                missed: still || unheard,
             });
         }
         Pending {
             takes,
             heard,
             played: Vec::new(),
+            unheard,
         }
+    }
+
+    /// What a fan turned at with its whole group at full speed.
+    fn rpm_in_its_group(&self, group: usize, fan: usize) -> Option<f32> {
+        let full = Part::Group {
+            group,
+            percent: 100,
+        };
+        let mut takes = self.record.takes.iter();
+        let take = takes.find(|take| take.part == full && !take.missed)?;
+        take.rpm.get(group)?.get(fan).map(|rpm| f32::from(*rpm))
     }
 
     /// The fans of a group follow one command, so none is tried by itself.
@@ -1421,6 +1582,7 @@ impl WholeRun {
         let of_it = |part: &Part| matches!(part, Part::Fan { group: other, .. } if *other == group);
         self.record.takes.retain(|take| !of_it(&take.part));
         self.answered[group].clear();
+        self.record.groups[group].silent.clear();
         let here = self.piece;
         let mut index = 0;
         self.pieces.retain(|piece| {
@@ -1635,6 +1797,13 @@ impl WholeRun {
                 first: id(first),
                 second: id(second),
             },
+            Piece::Apart { index } => {
+                let (first, second) = *self.apart.get(index)?;
+                TuningFocus::Pair {
+                    first: id(first),
+                    second: id(second),
+                }
+            }
             Piece::Card => TuningFocus::Card,
             Piece::Fan { group, fan } => TuningFocus::Fan {
                 device_id: id(group),

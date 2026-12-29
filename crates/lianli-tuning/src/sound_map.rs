@@ -1,7 +1,9 @@
 //! Works out, from what the Sound part heard, which part of the PC makes
 //! which noise.
 
-use crate::limits::{AMPLIFIED_DB, RAMP_FROM_PERCENT, RAMP_LOUD_DB, RAMP_TO_PERCENT};
+use crate::limits::{
+    AMPLIFIED_DB, APART_PERCENT, RAMP_FROM_PERCENT, RAMP_LOUD_DB, RAMP_TO_PERCENT,
+};
 use crate::loudness::{db_to_power, power_to_db};
 use crate::profile::{GroupRecord, RunRecord, SoundSample};
 use crate::sound::{Part, RampTake, SoundRecord, Take};
@@ -241,6 +243,7 @@ fn part_sound(record: &SoundRecord, takes: &[(u8, f32, &Take)]) -> PartSound {
             })
             .collect(),
         tones: following(&heard),
+        unheard: false,
     }
 }
 
@@ -354,6 +357,10 @@ pub fn sound_profile(record: &SoundRecord) -> SoundProfile {
             takes.sort_by_key(|(percent, _, _)| *percent);
             let mut sound = part_sound(record, &takes);
             hold_to_close_look(record, group, wanted, &mut sound);
+            let mut fast = sound.steps.iter().rev();
+            sound.unheard = fast.find(|step| step.percent == 100).is_none()
+                || takes.iter().all(|(_, _, take)| take.missed)
+                    && sound.steps.iter().all(|step| step.unsure);
             sound
         };
         GroupSound {
@@ -481,8 +488,38 @@ fn clash(steps: &[(u8, f32)], device_ids: Vec<String>, pump: bool) -> Vec<SoundC
             high_percent: stretch[stretch.len() - 1].0,
             louder_db: stretch.iter().map(|step| step.1).fold(0.0, f32::max),
             kept_apart: false,
+            apart_db: None,
         })
         .collect()
+}
+
+/// The pairs of groups that amplify each other, the louder one at full speed first.
+pub(crate) fn amplified_pairs(record: &SoundRecord) -> Vec<(usize, usize)> {
+    let place = |id: &String| {
+        let mut groups = record.groups.iter();
+        groups.position(|group| group.device_id == *id)
+    };
+    let loudest = |group: usize| {
+        let takes = record.of_group(group).into_iter();
+        takes.map(|(_, take)| take.added_db()).fold(0.0, f32::max)
+    };
+    let mut pairs: Vec<(usize, usize)> = clashes(record)
+        .iter()
+        .filter(|clash| !clash.pump)
+        .filter_map(|clash| {
+            let [first, second] = &clash.device_ids[..] else {
+                return None;
+            };
+            let (first, second) = (place(first)?, place(second)?);
+            Some(if loudest(first) > loudest(second) {
+                (first, second)
+            } else {
+                (second, first)
+            })
+        })
+        .collect();
+    pairs.dedup();
+    pairs
 }
 
 fn clashes(record: &SoundRecord) -> Vec<SoundClash> {
@@ -518,7 +555,29 @@ fn clashes(record: &SoundRecord) -> Vec<SoundClash> {
                     Some((percent, beats(take, expected)))
                 })
                 .collect();
-            found.extend(clash(&sorted(steps), vec![id(first), id(second)], false));
+            let mut clashes = clash(&sorted(steps), vec![id(first), id(second)], false);
+            for clash in &mut clashes {
+                let band = clash.low_percent..=clash.high_percent;
+                clash.apart_db = sure()
+                    .filter_map(|take| {
+                        let Part::Apart {
+                            slower,
+                            faster,
+                            percent,
+                        } = take.part
+                        else {
+                            return None;
+                        };
+                        let same = [(first, second), (second, first)].contains(&(slower, faster));
+                        let ahead = (percent + APART_PERCENT).min(100);
+                        let within = band.contains(&percent) && band.contains(&ahead);
+                        let expected =
+                            parts.group(slower, percent)? + parts.group(faster, ahead)?;
+                        (same && within).then(|| beats(take, expected))
+                    })
+                    .reduce(f32::max);
+            }
+            found.extend(clashes);
         }
     }
     let every_fan = Added::of(sure().filter_map(|take| match take.part {
@@ -601,7 +660,7 @@ fn drawn(
         }
         Part::Pump { percent } => (PictureOf::Pump, percent, pump),
         Part::Card { percent } => (PictureOf::Card, percent, pump),
-        Part::Reference | Part::Pair { .. } => return None,
+        Part::Reference | Part::Pair { .. } | Part::Apart { .. } => return None,
     };
     Some((part, percent, rpm.round() as u16))
 }

@@ -14,6 +14,7 @@ use lianli_tuning::conductor::{
     ClientInput, Conductor, ExtraReading, FanCommand, Observation, Output, PumpCommand,
 };
 use lianli_tuning::limits::{board_ceiling, percent_to_pwm, DRIVE_CEILING};
+use lianli_tuning::mode_check::ModesRun;
 use lianli_tuning::quick::QuickRun;
 use lianli_tuning::runlog::RunLog;
 use lianli_tuning::sound::{SoundRun, WholeRun};
@@ -327,6 +328,7 @@ pub(super) enum Engine {
     Sound(Box<SoundRun>),
     Quick(Box<QuickRun>),
     Whole(Box<WholeRun>),
+    Modes(Box<ModesRun>),
 }
 
 impl Engine {
@@ -336,6 +338,7 @@ impl Engine {
             Self::Sound(run) => run.tick(observation, client),
             Self::Quick(run) => run.tick(observation, client),
             Self::Whole(run) => run.tick(observation, client),
+            Self::Modes(run) => run.tick(observation, client),
         }
     }
 }

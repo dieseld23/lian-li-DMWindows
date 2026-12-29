@@ -439,6 +439,7 @@ pub(crate) mod testkit {
             sound: None,
             loads: Vec::new(),
             helps: Vec::new(),
+            checks: Vec::new(),
             part_sources: BTreeMap::new(),
             part_dates: BTreeMap::new(),
             imported: None,

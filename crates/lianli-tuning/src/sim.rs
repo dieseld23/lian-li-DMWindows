@@ -5,12 +5,13 @@ use crate::conductor::{
     Outcome, PumpCommand, PumpInfo,
 };
 use crate::loudness::{db_to_power, estimated_power, power_to_db};
+use crate::mode_check::ModesRun;
 use crate::quick::QuickRun;
 use crate::thermal::feature;
 use lianli_shared::sensors::{NvidiaMetric, SensorSource};
 use lianli_shared::tuning::{
-    FanRole, LoudnessReport, TempSensor, Tone, TuningAction, TuningDepth, TuningOptions,
-    TuningPart, TuningPrompt, TuningStatus,
+    CoolingProfile, FanRole, LoudnessReport, TempSensor, Tone, TuningAction, TuningDepth,
+    TuningOptions, TuningPart, TuningPrompt, TuningStatus,
 };
 use std::collections::{BTreeMap, VecDeque};
 
@@ -90,6 +91,7 @@ pub struct Harness {
     pub conductor: Conductor,
     /// Runs in the conductor's place.
     pub quick: Option<QuickRun>,
+    pub modes: Option<ModesRun>,
     pub truth: Truth,
     pub now: f64,
     pub mic: Mic,
@@ -226,6 +228,26 @@ impl Harness {
         harness
     }
 
+    /// A check of this profile's modes, on a PC like the one it was built from.
+    pub fn modes(truth: Truth, profile: &CoolingProfile, use_microphone: bool) -> Self {
+        let options = TuningOptions {
+            part: TuningPart::Modes,
+            depth: TuningDepth::Quick,
+            use_microphone,
+            include_gpu: false,
+            include_pump: true,
+            include_card: false,
+            enhanced: false,
+            microphone: None,
+        };
+        let (infos, available) = Self::hardware(&truth, false, true, true, &[]);
+        let profile = profile.clone();
+        let run = ModesRun::new(7, 1_798_200_000, infos, available, profile, use_microphone);
+        let mut harness = Self::with_pump(truth, options, false, true);
+        harness.modes = Some(run.unwrap());
+        harness
+    }
+
     fn build(
         truth: Truth,
         options: TuningOptions,
@@ -294,6 +316,7 @@ impl Harness {
             }),
             card: None,
             logical_cores: CORES,
+            heard: false,
         };
         (infos, available)
     }
@@ -309,6 +332,7 @@ impl Harness {
         Self {
             conductor,
             quick: None,
+            modes: None,
             truth,
             now: 0.0,
             mic: Mic::Good,
@@ -686,9 +710,10 @@ impl Harness {
     pub fn tick(&mut self) -> Option<Outcome> {
         let observation = self.observe();
         let client = self.client();
-        let output = match &mut self.quick {
-            Some(quick) => quick.tick(&observation, &client),
-            None => self.conductor.tick(&observation, &client),
+        let output = match (&mut self.quick, &mut self.modes) {
+            (Some(quick), _) => quick.tick(&observation, &client),
+            (_, Some(modes)) => modes.tick(&observation, &client),
+            _ => self.conductor.tick(&observation, &client),
         };
         let speeds = match &output.fans {
             FanCommand::Percent(speeds) => speeds.clone(),

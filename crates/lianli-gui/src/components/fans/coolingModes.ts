@@ -17,5 +17,6 @@ export const PART_NAME_KEYS: Record<TuningPart, MessageKey> = {
   pump: "tuning.card.partPump",
   sound: "tuning.card.partSound",
   game: "tuning.card.partGame",
+  modes: "tuning.card.partModes",
   sound_check: "tuning.card.partCheck",
 };

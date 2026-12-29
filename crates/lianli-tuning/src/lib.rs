@@ -11,6 +11,7 @@ pub mod hearing;
 pub mod import;
 pub mod limits;
 pub mod loudness;
+pub mod mode_check;
 pub mod optimize;
 pub mod parts;
 pub mod plan;

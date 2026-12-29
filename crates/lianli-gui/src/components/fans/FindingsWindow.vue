@@ -3,7 +3,9 @@ import { computed, h, ref, watch } from "vue";
 import { useDialog, useMessage } from "naive-ui";
 import { Trash2 } from "lucide-vue-next";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
+import DeletedTests from "@/components/fans/DeletedTests.vue";
 import ImportNotes from "@/components/fans/ImportNotes.vue";
+import ModeChecks from "@/components/fans/ModeChecks.vue";
 import SoundResults from "@/components/fans/SoundResults.vue";
 import { MODES, MODE_KEYS, PART_NAME_KEYS } from "@/components/fans/coolingModes";
 import { SENSORS, useTuningText } from "@/components/fans/tuningText";
@@ -190,7 +192,8 @@ function findingText(finding: CoolingFinding) {
               {{ t("tuning.findings.delete") }}
             </n-button>
           </div>
-          <ul v-if="section.findings.length" class="list">
+          <ModeChecks v-if="section.part === 'modes'" :profile="profile" />
+          <ul v-else-if="section.findings.length" class="list">
             <li v-for="(finding, index) in section.findings" :key="index">{{ findingText(finding) }}</li>
           </ul>
           <p v-else class="muted">{{ t("tuning.findings.nothing") }}</p>
@@ -209,6 +212,7 @@ function findingText(finding: CoolingFinding) {
         <n-button v-if="sections.length" size="small" round :disabled="!canDelete" @click="confirmDelete(null)">
           {{ t("tuning.findings.clear") }}
         </n-button>
+        <DeletedTests />
       </template>
 
       <template v-else-if="tab === 'expected'">

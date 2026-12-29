@@ -29,6 +29,7 @@ pub fn get_profile(state: &SharedState) -> IpcResponse {
     let card_testable = host.card_testable();
     let sound_unfinished = host.sound_unfinished();
     let sound_addable = host.sound_addable();
+    let deleted = host.deleted();
     let state = state.lock();
     let active_mode = profile
         .as_ref()
@@ -58,6 +59,7 @@ pub fn get_profile(state: &SharedState) -> IpcResponse {
         card_testable,
         sound_unfinished,
         sound_addable,
+        deleted,
     };
     IpcResponse::ok(view)
 }
@@ -108,6 +110,13 @@ pub fn drop_imported(state: &SharedState) -> IpcResponse {
 
 pub fn forget(state: &SharedState, part: Option<TuningPart>) -> IpcResponse {
     match host(state).forget(part) {
+        Ok(()) => IpcResponse::ok(serde_json::json!({})),
+        Err(error) => refused(error),
+    }
+}
+
+pub fn bring_back(state: &SharedState) -> IpcResponse {
+    match host(state).bring_back() {
         Ok(()) => IpcResponse::ok(serde_json::json!({})),
         Err(error) => refused(error),
     }
@@ -235,7 +244,13 @@ mod tests {
                 enhanced: false,
                 microphone: None,
             };
-            let expected = lianli_tuning::plan::estimated_seconds(0, &options, true, false);
+            let layout = lianli_tuning::plan::Layout {
+                groups: 0,
+                long_cpu_points: true,
+                airflow_pair: false,
+                heard: false,
+            };
+            let expected = lianli_tuning::plan::estimated_seconds(&options, layout);
             let reply: serde_json::Value = data(estimate(&state, options));
             assert_eq!(reply["seconds"], expected);
             expected

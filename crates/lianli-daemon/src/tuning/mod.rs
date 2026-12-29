@@ -17,16 +17,19 @@ use lianli_shared::pc_description::{KnownGroup, PcDescription, PcDescriptionView
 use lianli_shared::sensors::SensorSource;
 use lianli_shared::systeminfo::SysSensor;
 use lianli_shared::tuning::{
-    CoolingProfile, ImportNote, ImportedSet, LegSource, LoudnessReport, RoomMoment, SoundPictures,
-    TuningAction, TuningClientUpdate, TuningOptions, TuningPart, TuningState, TuningStatus,
+    CoolingMode, CoolingProfile, ImportNote, ImportedSet, LegSource, LoudnessReport, RoomMoment,
+    SoundPictures, TuningAction, TuningClientUpdate, TuningOptions, TuningPart, TuningState,
+    TuningStatus,
 };
 use lianli_shared::ui_message::{UiError, UiMessage};
 use lianli_tuning::conductor::{
-    roles_known, Available, CardInfo, ClientInput, Conductor, GameSeed, GroupInfo, Outcome,
+    airflow_pair, Available, CardInfo, ClientInput, Conductor, GameSeed, GroupInfo, Outcome,
     PreflightError, PumpInfo,
 };
 use lianli_tuning::export::{self, ExportFile, ExportInput};
 use lianli_tuning::import::{withdrawn, Checker, ImportRefusal};
+use lianli_tuning::mode_check::{self, ModesRun};
+use lianli_tuning::plan::Layout;
 use lianli_tuning::profile::{build_profile_with_parts, game_seed, playbacks, RunRecord};
 use lianli_tuning::quick::{self, QuickRun};
 use lianli_tuning::sound::{self, SoundRecord, SoundRun, WholePlan, WholeRun};
@@ -159,6 +162,10 @@ fn preflight_refusal(error: PreflightError) -> UiError {
             "noMicrophone",
             "The Sound part and its check need a microphone",
         ),
+        PreflightError::ModeSensorMissing => refusal(
+            "modeSensorMissing",
+            "A temperature that a mode follows cannot be read now, so the modes cannot be tried",
+        ),
         PreflightError::NoPump => refusal(
             "noPump",
             "The Pump part needs one pump that this app controls and that reports its speed",
@@ -206,6 +213,20 @@ fn seeded(groups: &[GroupInfo], stored: Option<&RunRecord>) -> Option<(Vec<Group
         })
         .collect::<Option<Vec<_>>>()?;
     Some((ordered, game_seed(stored)))
+}
+
+/// The groups in the profile's order. `None` when the fans are not the same.
+fn in_profile_order(groups: &[GroupInfo], profile: &CoolingProfile) -> Option<Vec<GroupInfo>> {
+    let known = profile.groups.iter();
+    let ordered: Vec<GroupInfo> = known
+        .filter_map(|known| {
+            let same = |group: &&GroupInfo| {
+                group.device_id == known.device_id && group.fan_count == known.fan_count
+            };
+            groups.iter().find(same).cloned()
+        })
+        .collect();
+    (ordered.len() == profile.groups.len() && ordered.len() == groups.len()).then_some(ordered)
 }
 
 /// Whether the fans are those of the stored test with some of them missing,
@@ -439,13 +460,41 @@ impl TuningHost {
             );
             return quick::estimated_seconds(&groups, pump.is_some(), options.use_microphone);
         }
+        if options.part == TuningPart::Modes {
+            drop(state);
+            // Before there are any: as many as the app works out itself.
+            let modes = self.profile().map_or(3, |profile| {
+                let offered = profile.offered().iter();
+                offered
+                    .filter(|plan| plan.mode != CoolingMode::Full)
+                    .count()
+            });
+            return mode_check::estimated_seconds(modes, options.use_microphone);
+        }
         let no_liquid_reading = state.telemetry.coolant_temps.is_empty();
-        lianli_tuning::plan::estimated_seconds(
-            groups.len(),
-            options,
-            no_liquid_reading,
-            roles_known(&groups),
-        )
+        drop(state);
+        let layout = Layout {
+            groups: groups.len(),
+            long_cpu_points: no_liquid_reading,
+            airflow_pair: airflow_pair(&groups),
+            heard: self.heard(&groups),
+        };
+        lianli_tuning::plan::estimated_seconds(options, layout)
+    }
+
+    /// Whether a Sound part has said how fast these fans can turn unheard.
+    fn heard(&self, groups: &[GroupInfo]) -> bool {
+        let run = store::load_run(&store::run_path(&self.profile_path));
+        let Some(sound) = run.sound else {
+            return false;
+        };
+        let known = |group: &GroupInfo| {
+            let mut theirs = sound.groups.iter();
+            theirs.any(|heard| {
+                heard.device_id == group.device_id && heard.fan_count == group.fan_count
+            })
+        };
+        sound.groups.len() == groups.len() && groups.iter().all(known)
     }
 
     pub fn profile(&self) -> Option<CoolingProfile> {
@@ -574,34 +623,78 @@ impl TuningHost {
     }
 
     /// Deletes what one part measured, or everything, and works the modes out
-    /// again from what is left. Nothing the fans follow now changes.
+    /// again from what is left. Nothing the fans follow now changes. The
+    /// last results deleted of each part are kept aside.
     pub fn forget(&self, part: Option<TuningPart>) -> Result<(), UiError> {
-        const KEPT: [TuningPart; 5] = [
-            TuningPart::FansCpu,
-            TuningPart::Game,
-            TuningPart::Pump,
-            TuningPart::Sound,
-            TuningPart::Quick,
-        ];
         let run_path = store::run_path(&self.profile_path);
         let run = {
             let inner = self.inner.lock();
             if inner.running || !inner.runner_gone {
                 return Err(refusal(
                     "deleteWhileRunning",
-                    "Wait for the test to finish before deleting results",
+                    "Wait for the test to finish before changing results",
                 ));
             }
             let mut run = store::load_run(&run_path);
-            let gone: Vec<TuningPart> = part.map_or(KEPT.to_vec(), |part| vec![part]);
-            gone.iter().for_each(|part| run.forget(*part));
+            let mut gone: Vec<TuningPart> = part.map_or(store::KEPT.to_vec(), |part| vec![part]);
+            gone.retain(|part| run.has(*part));
+            let deleted_path = store::deleted_path(&self.profile_path);
+            let mut deleted = store::load_run(&deleted_path);
+            for part in &gone {
+                deleted.copy_part(&run, *part);
+                run.forget(*part);
+            }
+            if !gone.is_empty() {
+                store::save_run(&deleted_path, &deleted).map_err(not_saved)?;
+            }
             store::save_run(&run_path, &run).map_err(not_saved)?;
             for part in gone {
-                log::forget(&log::path_for(&self.profile_path, part));
+                log::set_aside(&log::path_for(&self.profile_path, part));
             }
             run
         };
-        let profile = run.merged().map(|measured| self.rebuild(&run, measured));
+        info!("Results of {part:?} were deleted on request");
+        self.take_up(&run)
+    }
+
+    /// The deleted parts that can still be brought back.
+    pub fn deleted(&self) -> Vec<TuningPart> {
+        let deleted = store::load_run(&store::deleted_path(&self.profile_path));
+        store::load_run(&store::run_path(&self.profile_path)).missing_of(&deleted)
+    }
+
+    /// Puts the parts that were deleted last back beside what is here.
+    pub fn bring_back(&self) -> Result<(), UiError> {
+        let run_path = store::run_path(&self.profile_path);
+        let run = {
+            let inner = self.inner.lock();
+            if inner.running || !inner.runner_gone {
+                return Err(refusal(
+                    "deleteWhileRunning",
+                    "Wait for the test to finish before changing results",
+                ));
+            }
+            let deleted = store::load_run(&store::deleted_path(&self.profile_path));
+            let mut run = store::load_run(&run_path);
+            let back = run.missing_of(&deleted);
+            let begun = run.sound_started.take();
+            for part in &back {
+                run.copy_part(&deleted, *part);
+            }
+            run.sound_started = begun.or(run.sound_started);
+            store::save_run(&run_path, &run).map_err(not_saved)?;
+            for part in &back {
+                log::bring_back(&log::path_for(&self.profile_path, *part));
+            }
+            info!("Deleted results were brought back: {back:?}");
+            run
+        };
+        self.take_up(&run)
+    }
+
+    /// Works the profile out again after its results were changed by hand.
+    fn take_up(&self, run: &store::StoredRun) -> Result<(), UiError> {
+        let profile = run.merged().map(|measured| self.rebuild(run, measured));
         match &profile {
             Some(profile) => store::save(&self.profile_path, profile).map_err(not_saved)?,
             None => match std::fs::remove_file(&self.profile_path) {
@@ -611,7 +704,6 @@ impl TuningHost {
                 _ => {}
             },
         }
-        info!("Results of {part:?} were deleted on request");
         self.inner.lock().profile = Some(profile);
         Ok(())
     }
@@ -627,11 +719,19 @@ impl TuningHost {
             .profile()
             .ok_or_else(|| refusal("noProfile", "Run a calibration first"))?;
         profile.imported = imported;
+        self.add_checks(&mut profile);
         // A profile saved before curves could follow parts knows none.
         profile.part_sources.extend(runner::part_sources());
         store::save(&self.profile_path, &profile).map_err(not_saved)?;
         self.inner.lock().profile = Some(Some(profile));
         Ok(())
+    }
+
+    /// What the modes on offer did when they were tried.
+    fn add_checks(&self, profile: &mut CoolingProfile) {
+        let run = store::load_run(&store::run_path(&self.profile_path));
+        let tried = run.modes.as_ref();
+        profile.checks = tried.map_or_else(Vec::new, |tried| mode_check::checks(tried, profile));
     }
 
     /// Puts an answer imported before this test through the check again: a
@@ -787,6 +887,20 @@ impl TuningHost {
                 None => {}
             }
         }
+        let mut to_try = None;
+        if options.part == TuningPart::Modes {
+            let profile = self.profile();
+            let ordered = profile
+                .as_ref()
+                .and_then(|profile| in_profile_order(&groups, profile));
+            match (ordered, profile) {
+                (Some(ordered), Some(profile)) => {
+                    groups = ordered;
+                    to_try = Some(profile);
+                }
+                _ => return Err(preflight_refusal(PreflightError::NoFansPart)),
+            }
+        }
         let aio_header_fans = devices
             .iter()
             .filter(|device| device.has_pump || device.has_pump_control)
@@ -796,7 +910,8 @@ impl TuningHost {
                 rpms[..fans].iter().any(|rpm| *rpm > 0)
             });
         let mut sensors = runner::Sensors::detect(&coolant_ids);
-        options.include_gpu &= sensors.can_watch_gpu_load() && !listening && !quickly;
+        options.include_gpu &=
+            sensors.can_watch_gpu_load() && !listening && !quickly && to_try.is_none();
         if !options.include_gpu {
             sensors.skip_card_readings();
         }
@@ -821,13 +936,17 @@ impl TuningHost {
             gpu_fan: options.include_gpu,
             aio_header_fans,
             pump: pump.filter(|_| {
-                options.include_pump || listening || quickly || options.part == TuningPart::Pump
+                options.include_pump
+                    || listening
+                    || quickly
+                    || matches!(options.part, TuningPart::Pump | TuningPart::Modes)
             }),
             card: card.as_ref().map(|card| CardInfo {
                 min_percent: card.slowest_percent(),
             }),
             logical_cores: std::thread::available_parallelism()
                 .map_or(1, |cores| cores.get() as u32),
+            heard: self.heard(&groups),
         };
         let created_unix = now_unix();
         let targets: Vec<runner::Target> = groups
@@ -845,7 +964,17 @@ impl TuningHost {
                 return Err(already());
             }
             let run_id = inner.next_run_id;
-            let engine = if options.part == TuningPart::SoundCheck {
+            let engine = if let Some(profile) = to_try {
+                ModesRun::new(
+                    run_id,
+                    created_unix,
+                    groups,
+                    available,
+                    profile,
+                    options.use_microphone,
+                )
+                .map(|run| runner::Engine::Modes(Box::new(run)))
+            } else if options.part == TuningPart::SoundCheck {
                 SoundRun::check(
                     run_id,
                     created_unix,
@@ -1035,6 +1164,8 @@ impl TuningHost {
             }
         }
         self.carry_over(&measured, pump, &mut profile);
+        let tried = run.modes.as_ref();
+        profile.checks = tried.map_or_else(Vec::new, |tried| mode_check::checks(tried, &profile));
         profile
     }
 
@@ -1123,6 +1254,11 @@ impl TuningHost {
             }
             Outcome::Sounded(record) => self.take_in(log, |run| run.keep_sound(*record)),
             Outcome::Quick(record) => self.take_in(log, |run| run.keep_quick(*record)),
+            Outcome::Tried(record) if !record.says_something() => {
+                info!("No mode could be tried, so an earlier trial is kept");
+                None
+            }
+            Outcome::Tried(record) => self.take_in(log, |run| run.modes = Some(*record)),
             Outcome::Unfinished(record, reason) => {
                 warn!(
                     "The Sound part was stopped with {} piece(s) done: {}",
@@ -1637,6 +1773,7 @@ mod tests {
                 fan_count: 3,
                 min_percent: 11,
                 separate: false,
+                silent: Vec::new(),
             }],
             ..SoundRecord::default()
         };
@@ -1662,6 +1799,76 @@ mod tests {
         let left = store::load_run(&store::run_path(&host.profile_path));
         assert_eq!(left, store::StoredRun::default());
         host.forget(None).unwrap();
+
+        // Both come back, though they were deleted one after the other, and
+        // one that was begun meanwhile is not lost.
+        let run_path = store::run_path(&host.profile_path);
+        let begun = store::StoredRun {
+            sound_started: Some(SoundRecord {
+                created_unix: 77,
+                ..SoundRecord::default()
+            }),
+            ..Default::default()
+        };
+        store::save_run(&run_path, &begun).unwrap();
+        assert_eq!(host.deleted(), [TuningPart::FansCpu, TuningPart::Sound]);
+        host.bring_back().unwrap();
+        assert_eq!(
+            dates().unwrap().into_keys().collect::<Vec<_>>(),
+            [TuningPart::FansCpu, TuningPart::Sound]
+        );
+        let kept = store::load_run(&run_path).sound_started;
+        assert_eq!(kept.map(|record| record.created_unix), Some(77));
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "t_s");
+        assert!(host.deleted().is_empty());
+    }
+
+    #[test]
+    fn a_deleted_test_does_not_take_the_place_of_a_newer_one_or_of_other_fans() {
+        let (_directory, host) = host();
+        let finish = |group: &str, created_unix| {
+            host.set_running_for_test(true);
+            host.inner.lock().part = TuningPart::FansCpu;
+            let mut record = record_of(&[fan_group(group, 3)]);
+            record.created_unix = created_unix;
+            let outcome = Outcome::Completed(Box::new(record));
+            host.finish(outcome, ended(TuningState::Finished), None);
+        };
+        finish("wireless:aa", 1);
+        host.forget(None).unwrap();
+        assert_eq!(host.deleted(), [TuningPart::FansCpu]);
+        finish("wireless:aa", 2);
+        assert!(host.deleted().is_empty());
+        host.bring_back().unwrap();
+        assert_eq!(host.profile().unwrap().created_unix, 2);
+
+        // A quick calibration from before the full test says nothing about it.
+        let quick = |created_unix| store::StoredRun {
+            quick: Some(lianli_tuning::quick::QuickRecord {
+                heat: RunRecord {
+                    created_unix,
+                    ..record_of(&[fan_group("wireless:aa", 3)])
+                },
+                sound: None,
+            }),
+            ..Default::default()
+        };
+        let run = store::load_run(&store::run_path(&host.profile_path));
+        assert!(run.missing_of(&quick(1)).is_empty());
+        assert_eq!(run.missing_of(&quick(3)), [TuningPart::Quick]);
+
+        let mut other = store::StoredRun::default();
+        other.keep(
+            TuningPart::FansCpu,
+            record_of(&[fan_group("wireless:bb", 3)]),
+        );
+        let mut pump = record_of(&[fan_group("wireless:aa", 3)]);
+        pump.created_unix = 9;
+        let deleted = store::StoredRun {
+            pump: Some(pump),
+            ..Default::default()
+        };
+        assert!(other.missing_of(&deleted).is_empty());
     }
 
     #[test]

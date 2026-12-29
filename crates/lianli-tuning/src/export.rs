@@ -2,7 +2,7 @@
 //! drive model or path leaves the PC in them.
 
 use crate::curves::{bare_curve, cpu_coolers, full_speed_at, pump_protected, response_for};
-use crate::limits::{board_ceiling, protection_floor, PROTECT_WITHIN_SECONDS};
+use crate::limits::{board_ceiling, protection_floor, APART_PERCENT, PROTECT_WITHIN_SECONDS};
 use crate::loudness::{power_to_db, total_db_over_floor};
 use crate::profile::{ExtraKind, PhaseNote, RunRecord, SoundSample};
 use crate::spectrum::BAND_CENTRES_HZ;
@@ -516,6 +516,7 @@ fn tables(input: &ExportInput<'_>, labels: &[String]) -> String {
             TuningPart::Pump => "Pump part",
             TuningPart::Sound | TuningPart::SoundCheck => "Sound part",
             TuningPart::Quick => "Quick calibration",
+            TuningPart::Modes => "Modes part",
             TuningPart::Whole | TuningPart::FansCpu => "Fans and CPU part",
         };
         let _ = writeln!(
@@ -622,6 +623,7 @@ fn tables(input: &ExportInput<'_>, labels: &[String]) -> String {
     }
 
     out.push_str(&parts_text(record, profile, labels));
+    out.push_str(&tried(profile, labels));
     out.push_str(&sounds(record, labels, profile.sound.is_some()));
     if let Some(sound) = &profile.sound {
         out.push_str(&part_by_part(sound, labels));
@@ -640,6 +642,54 @@ fn tables(input: &ExportInput<'_>, labels: &[String]) -> String {
             let _ = writeln!(out, "- {note}");
         }
     }
+    out
+}
+
+/// What the modes on offer did when they were followed on this PC.
+fn tried(profile: &CoolingProfile, labels: &[String]) -> String {
+    if profile.checks.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "\n### The present modes as they were tried\n\nEach mode was followed as it would run, for several minutes at each load. Lost power is what the CPU gave up against every fan and the pump at 100%, measured in the same test. Trust these rows over anything worked out: where a figure is far from the expected one beside it, the expectation is wrong there.\n\n| Mode | CPU load | ",
+    );
+    for label in labels {
+        let _ = write!(out, "{label} | ");
+    }
+    out.push_str(
+        "Pump % | CPU | Lost power (expected) | dB above the quietest (expected) | Remarks |\n|",
+    );
+    for _ in 0..labels.len() + 7 {
+        out.push_str("---|");
+    }
+    out.push('\n');
+    let pair = |measured: Option<f32>, expected: Option<f32>| match (measured, expected) {
+        (None, _) => "-".to_string(),
+        (Some(measured), None) => format!("{measured:.1}"),
+        (Some(measured), Some(expected)) => format!("{measured:.1} ({expected:.1})"),
+    };
+    for check in &profile.checks {
+        let speeds: Vec<String> = check.speeds.iter().map(u8::to_string).collect();
+        let _ = writeln!(
+            out,
+            "| {:?} | {:?} | {} | {} | {:.1} | {} | {} | {} |",
+            check.mode,
+            check.load,
+            speeds.join(" | "),
+            check
+                .pump_percent
+                .map_or("-".into(), |percent| percent.to_string()),
+            check.cpu_c,
+            pair(check.lost_power_percent, check.expected_lost_percent),
+            pair(check.loudness_db, check.expected_loudness_db),
+            match (check.limit_reached, check.unsure) {
+                (true, _) => "too hot, stopped",
+                (_, true) => "unsure",
+                _ => "",
+            }
+        );
+    }
+    out.push('\n');
     out
 }
 
@@ -980,11 +1030,15 @@ fn part_by_part(sound: &SoundProfile, labels: &[String]) -> String {
         );
         let _ = writeln!(
             out,
-            "- Amplified: {} at one percent, between {}% and {}%, are up to {:.1} dB louder than their own noises add up to. A few percent apart they may not be.",
+            "- Amplified: {} at one percent, between {}% and {}%, are up to {:.1} dB louder than their own noises add up to. {}",
             parts.join(" and "),
             clash.low_percent,
             clash.high_percent,
-            clash.louder_db
+            clash.louder_db,
+            match clash.apart_db {
+                Some(apart) => format!("With one of them {APART_PERCENT}% faster it is up to {apart:.1} dB."),
+                None => "A few percent apart they may not be.".into(),
+            }
         );
     }
     for played in &sound.played {
@@ -1262,6 +1316,7 @@ fn summary(input: &ExportInput<'_>, labels: &[String]) -> Value {
             })).collect::<Vec<_>>(),
             "sound": sound_data(record),
         })),
+        "modes_tried": profile.checks,
         "bursts": profile.modes.iter().filter_map(|plan| {
             Some((plan.mode, plan.response_figures?))
         }).collect::<BTreeMap<_, _>>(),
@@ -1439,6 +1494,7 @@ mod tests {
                     fan_count: group.fan_count,
                     min_percent: 20,
                     separate: true,
+                    silent: Vec::new(),
                 })
                 .collect(),
             references: vec![take(Part::Reference, 0.0)],
@@ -1519,8 +1575,8 @@ mod tests {
             let lower = text.to_ascii_lowercase();
             for private in [
                 "wireless:",
-                "82:5d",
-                "e9:ea",
+                "aa:bb",
+                "0416:",
                 "samsung",
                 "s6z1nj0w",
                 "someone",
@@ -1531,6 +1587,30 @@ mod tests {
         }
         assert!(files["INSTRUCTIONS.md"].contains("Drive 1 52"));
         assert!(files["INSTRUCTIONS.md"].contains("MOS 61"));
+    }
+
+    #[test]
+    fn the_modes_as_they_were_tried_stand_beside_what_was_expected() {
+        use lianli_shared::tuning::{CheckedLoad, ModeCheck};
+        let mut rig = Rig::new();
+        assert!(!rig.files()["INSTRUCTIONS.md"].contains("as they were tried"));
+        rig.profile.checks = vec![ModeCheck {
+            mode: CoolingMode::Quiet,
+            load: CheckedLoad::Full,
+            speeds: vec![60, 70, 55],
+            pump_percent: Some(65),
+            cpu_c: 85.2,
+            lost_power_percent: Some(2.4),
+            expected_lost_percent: Some(1.8),
+            loudness_db: Some(9.1),
+            expected_loudness_db: None,
+            limit_reached: false,
+            unsure: false,
+        }];
+        let files = rig.files();
+        let row = "| Quiet | Full | 60 | 70 | 55 | 65 | 85.2 | 2.4 (1.8) | 9.1 |  |";
+        assert!(files["INSTRUCTIONS.md"].contains(row));
+        assert!(files["summary.json"].contains("modes_tried"));
     }
 
     #[test]

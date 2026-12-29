@@ -13,7 +13,7 @@ import type { TuningPart } from "@/types";
 const emit = defineEmits<{ close: [] }>();
 
 /** In the order they run. */
-const PARTS: TuningPart[] = ["fans_cpu", "pump", "sound", "quick"];
+const PARTS: TuningPart[] = ["sound", "fans_cpu", "pump", "modes", "quick"];
 /** The app waits this long between two tests. */
 const BETWEEN_SECONDS = 180;
 
@@ -36,12 +36,16 @@ const offered = computed(() =>
     if (part === "pump") return tuning.view?.pump_testable ?? false;
     if (part === "sound") return tuning.microphoneAvailable;
     if (part === "quick") return (daemon.info?.capabilities ?? []).includes("quick_calibration");
+    if (part === "modes") return (daemon.info?.capabilities ?? []).includes("mode_check");
     return true;
   }),
 );
-/** The pump part starts from what the fans part found. */
-const needsFans = computed(() => chosen.value.includes("pump") && !chosen.value.includes("fans_cpu") && !tuning.view?.profile);
-const listens = computed(() => chosen.value.includes("sound") || chosen.value.includes("quick"));
+/** These start from what the fans part found. */
+const needsFans = computed(
+  () => (chosen.value.includes("pump") || chosen.value.includes("modes")) && !chosen.value.includes("fans_cpu") && !tuning.view?.profile,
+);
+const LISTENING: TuningPart[] = ["sound", "quick", "modes"];
+const listens = computed(() => LISTENING.some((part) => chosen.value.includes(part)));
 const twelveHours = computed(() => new Intl.DateTimeFormat(language.locale, { hour: "numeric" }).resolvedOptions().hour12 ?? false);
 /** The next time the clock shows the chosen hour. */
 const begins = computed(() => {
@@ -100,7 +104,7 @@ async function estimate(part: TuningPart) {
   const length = await tuning.estimate({
     part,
     depth: "quick",
-    use_microphone: sound || (part === "quick" && tuning.microphoneAvailable),
+    use_microphone: sound || (LISTENING.includes(part) && tuning.microphoneAvailable),
     include_gpu: false,
     include_pump: true,
     include_card: card,

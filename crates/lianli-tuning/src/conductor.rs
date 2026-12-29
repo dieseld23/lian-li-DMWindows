@@ -2,9 +2,10 @@ use crate::burst::{burst_at, BURST_SECONDS};
 use crate::cooldown::{Cooldown, Temperatures};
 use crate::limits::*;
 use crate::loudness::mic_usable;
+use crate::mode_check::TriedModes;
 use crate::plan::{
-    cpu_extra_points, estimated_seconds, fans_extras, heat_points, sweep_percents, FansExtras,
-    PUMP_PART_POINTS,
+    cpu_extra_points, estimated_seconds, fans_extras, heat_points, raised_points, sweep_percents,
+    FansExtras, Layout, Lighter, PUMP_PART_POINTS,
 };
 use crate::profile::{
     cpu_limit, cpu_side, BoardLimit, ExtraKind, ExtraPoint, GroupRecord, MicRejection, PhaseNote,
@@ -45,11 +46,13 @@ pub struct GroupInfo {
     pub role: Option<FanRole>,
 }
 
-/// Whether the groups can be played off against each other as intakes and exhausts.
-pub fn roles_known(groups: &[GroupInfo]) -> bool {
-    [FanRole::Intake, FanRole::Exhaust]
-        .into_iter()
-        .all(|role| groups.iter().any(|group| group.role == Some(role)))
+/// Whether running the intakes fast and the exhausts slow, and the other way
+/// round, says anything that raising one group at a time does not.
+pub fn airflow_pair(groups: &[GroupInfo]) -> bool {
+    [FanRole::Intake, FanRole::Exhaust].into_iter().all(|role| {
+        let same = groups.iter().filter(|group| group.role == Some(role));
+        same.count() >= 2
+    })
 }
 
 /// What the PC offers the run.
@@ -63,6 +66,19 @@ pub struct Available {
     /// The graphics card's fans, where the user wants them heard.
     pub card: Option<CardInfo>,
     pub logical_cores: u32,
+    /// The Sound part has said how fast the fans can turn unheard.
+    pub heard: bool,
+}
+
+impl Available {
+    pub fn layout(&self, groups: &[GroupInfo]) -> Layout {
+        Layout {
+            groups: groups.len(),
+            long_cpu_points: !self.sources.contains_key(&TempSensor::Liquid),
+            airflow_pair: airflow_pair(groups),
+            heard: self.heard,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +181,7 @@ pub enum Outcome {
     /// A Sound part that was stopped, with the pieces it had finished.
     Unfinished(Box<SoundRecord>, AbortReason),
     Quick(Box<QuickRecord>),
+    Tried(Box<TriedModes>),
     /// A check that leaves nothing behind but its status.
     Checked,
     Aborted(AbortReason),
@@ -218,6 +235,8 @@ pub enum PreflightError {
     NoPump,
     /// A Sound part is nothing without one.
     NoMicrophone,
+    /// A mode follows a temperature that cannot be read now.
+    ModeSensorMissing,
 }
 
 /// What a Game part takes over from the Fans and CPU part before it.
@@ -323,7 +342,7 @@ pub(crate) struct Dwell {
 
 /// What a point waits on before it counts as steady.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Signal {
+pub(crate) enum Signal {
     Reading(Quantity),
     /// The CPU's rise over idle for each watt over idle. A CPU holding
     /// itself at its limit keeps one temperature whatever the fans do, and
@@ -434,15 +453,18 @@ impl Dwell {
         // A point on the rise per watt records what was read over its last
         // minute, not where the reading was heading, so it has to have
         // arrived: the heat of a hotter point before it takes minutes to go.
-        match signal {
-            Signal::CpuPerWatt { .. } => Self::mean_over(&series, POWER_WINDOW_SECONDS)
-                .is_some_and(|recent| (heading.asymptote - recent).abs() <= PER_WATT_ARRIVED),
-            Signal::Reading(_) => true,
-        }
+        // Any other is recorded where it was heading, which a slow creep can
+        // put degrees past what was ever read.
+        let (window, apart) = match signal {
+            Signal::CpuPerWatt { .. } => (POWER_WINDOW_SECONDS, PER_WATT_ARRIVED),
+            Signal::Reading(_) => (MEAN_WINDOW_SECONDS, ASYMPTOTE_TRUST_DEGREES),
+        };
+        Self::mean_over(&series, window)
+            .is_some_and(|recent| (heading.asymptote - recent).abs() <= apart)
     }
 
     /// Whether the step ended with the reading still clearly on the move.
-    fn unsettled(&self, signal: Signal) -> bool {
+    pub(crate) fn unsettled(&self, signal: Signal) -> bool {
         if self.converged(signal) {
             return false;
         }
@@ -469,7 +491,7 @@ impl Dwell {
         }
     }
 
-    fn done(&self, now: f64, signal: Signal, min_s: f64, max_s: f64) -> bool {
+    pub(crate) fn done(&self, now: f64, signal: Signal, min_s: f64, max_s: f64) -> bool {
         let elapsed = now - self.started;
         elapsed >= max_s || (elapsed >= min_s && self.converged(signal))
     }
@@ -490,7 +512,7 @@ impl Dwell {
 
     /// The CPU temperature over the same minute as its watts, so the two
     /// can be set against each other.
-    fn cpu_over_power_window(&self) -> Option<f32> {
+    pub(crate) fn cpu_over_power_window(&self) -> Option<f32> {
         Self::mean_over(self.series.get(&Quantity::Cpu)?, POWER_WINDOW_SECONDS)
     }
 
@@ -502,18 +524,14 @@ impl Dwell {
     }
 
     // A temperature still moving when the step ends is taken from where its
-    // curve is heading. An extrapolation that has not settled is trusted only
-    // while it stays close to the readings.
+    // curve is heading, while that stays close to the readings.
     pub(crate) fn steady_values(&self) -> BTreeMap<Quantity, f32> {
         self.series
             .iter()
             .filter_map(|(quantity, series)| {
                 let mean = Self::recent_mean(series)?;
                 let heading = estimate(series)
-                    .filter(|estimate| {
-                        estimate.converged
-                            || (estimate.asymptote - mean).abs() <= ASYMPTOTE_TRUST_DEGREES
-                    })
+                    .filter(|estimate| (estimate.asymptote - mean).abs() <= ASYMPTOTE_TRUST_DEGREES)
                     .map(|estimate| estimate.asymptote);
                 let value = match quantity {
                     Quantity::GpuFan => mean,
@@ -551,7 +569,7 @@ impl Dwell {
     }
 
     /// Over the last minute: at its limit a CPU's power keeps falling as the loop warms.
-    fn mean_cpu_power(&self) -> Option<f32> {
+    pub(crate) fn mean_cpu_power(&self) -> Option<f32> {
         let last = self.cpu_power.last()?.0;
         let recent: Vec<f32> = self
             .cpu_power
@@ -734,8 +752,8 @@ struct Burst {
 struct Heat {
     source: HeatSource,
     purpose: Purpose,
-    /// Every point after the first runs at part of the load.
-    part_load: bool,
+    /// Each group in turn runs fast beside slow ones, after the first point.
+    raising: bool,
     points: Vec<Vec<u8>>,
     /// The pump's percent at each point, when this is the pump's own stage.
     /// Empty for a fan phase, where the pump is held at full.
@@ -894,12 +912,7 @@ impl Conductor {
         } else {
             firmware_min.collect()
         };
-        let extras = fans_extras(
-            groups.len(),
-            &options,
-            !has(TempSensor::Liquid),
-            roles_known(&groups),
-        );
+        let extras = fans_extras(&options, available.layout(&groups));
         let step_count = step_count(&group_min, &options, &available, &extras);
         let record = RunRecord {
             depth: options.depth,
@@ -1444,43 +1457,62 @@ impl Conductor {
         self.new_heat(HeatSource::Cpu, now)
     }
 
-    /// Whether the CPU's fan points run at part load. With no liquid
-    /// reading, a CPU holding itself at its limit answers slower fans with
-    /// a watt or two, lost in the noise. Under that limit it answers with
-    /// temperature, so only the first point runs at full load.
-    fn fans_at_part_load(&self) -> bool {
-        matches!(self.cpu_signal(), Signal::CpuPerWatt { .. }) && self.part_load_threads().is_some()
+    /// Whether each group is measured fast beside slow ones instead of slow
+    /// beside fast ones: with no liquid reading, where only the CPU answers.
+    fn raises_each_group(&self) -> bool {
+        matches!(self.cpu_signal(), Signal::CpuPerWatt { .. })
     }
 
     fn new_heat(&self, source: HeatSource, now: f64) -> Stage {
-        let mut points = heat_points(&self.group_min, self.options.depth);
-        let part_load = source == HeatSource::Cpu && self.fans_at_part_load();
-        if part_load {
-            points.insert(1, vec![100; self.groups.len()]);
-        }
+        let raising = source == HeatSource::Cpu && self.raises_each_group();
+        let points = if raising {
+            raised_points(&self.group_min)
+        } else {
+            heat_points(&self.group_min, self.options.depth)
+        };
         let mut stage = heat_stage(source, Purpose::Fans, points, now);
         if let Stage::Heat(heat) = &mut stage {
-            heat.part_load = part_load;
+            heat.raising = raising;
         }
         stage
+    }
+
+    /// The same group slowed beside fast ones, to be measured in place of a
+    /// point that slowed the others and met a limit. Nothing where there are
+    /// no others, where it was planned already, or where no time is left.
+    fn slowed_instead(&self, heat: &Heat) -> Option<Vec<u8>> {
+        let speeds = heat.points.get(heat.index).filter(|_| heat.raising)?;
+        if speeds.len() < 2 {
+            return None;
+        }
+        let added = heat.points.len() - raised_points(&self.group_min).len();
+        let layout = self.available.layout(&self.groups);
+        let planned = f64::from(estimated_seconds(&self.options, layout));
+        if planned + (added + 1) as f64 * LONG_POINT_MAX_SECONDS > RUN_TIMEOUT_SECONDS {
+            return None;
+        }
+        let slow = self.at_least(HEAT_LOW_PERCENT);
+        let mut fast = (0..speeds.len()).filter(|group| speeds[*group] > slow[*group]);
+        let raised = fast.next().filter(|_| fast.next().is_none())?;
+        let mut instead = vec![100; speeds.len()];
+        instead[raised] = slow[raised];
+        (!heat.points.contains(&instead)).then_some(instead)
     }
 
     /// The load threads a point of this stage runs with, when fewer than
     /// the run's full load.
     fn point_threads(&self, heat: &Heat) -> Option<u32> {
-        let part = match heat.purpose {
-            Purpose::PartLoad => true,
-            Purpose::Fans => heat.part_load && heat.index >= 1,
-            Purpose::Extra => return heat.extras.get(heat.index).map(|ask| ask.threads),
-            _ => false,
-        };
-        part.then(|| self.part_load_threads()).flatten()
+        match heat.purpose {
+            Purpose::PartLoad => self.part_load_threads(),
+            Purpose::Extra => heat.extras.get(heat.index).map(|ask| ask.threads),
+            _ => None,
+        }
     }
 
-    /// Every fan as slow as a load point runs one, at full load. With the
-    /// fan points at part load it is always measured: it is what shows a CPU
-    /// holding itself at a limit and what that costs, and it ties the fit
-    /// to full load. Otherwise it is measured when the CPU ended its
+    /// Every fan as slow as a load point runs one, at full load. Where each
+    /// group ran fast beside slow ones it is always measured: it is what
+    /// those points are set against, and what shows a CPU holding itself at
+    /// a limit. Otherwise it is measured when the CPU ended its
     /// hottest point near where the curves send every fan to full speed and
     /// nothing yet shows whether it holds itself there, so the modes can
     /// tell a CPU that would overheat from one that only gives up power.
@@ -1515,7 +1547,7 @@ impl Conductor {
         });
         let near_the_ceiling = hottest >= ceiling(TempSensor::Cpu) - CEILING_MARGIN
             && cpu_limit(&self.record, cpu_side(&self.record)).is_none();
-        let wanted = self.fans_at_part_load() || near_the_ceiling;
+        let wanted = self.raises_each_group() || near_the_ceiling;
         (untried && !hot_at_full_speed && wanted).then_some(low)
     }
 
@@ -1548,7 +1580,12 @@ impl Conductor {
                     self.follow_up = FollowUp::Extras;
                     if self.pump_tunable() {
                         self.pump_load_ran = true;
-                        let points = vec![full; PUMP_LOAD_PERCENTS.len()];
+                        let held = if self.options.part == TuningPart::Pump {
+                            self.at_least(HEAT_MID_PERCENT)
+                        } else {
+                            full
+                        };
+                        let points = vec![held; PUMP_LOAD_PERCENTS.len()];
                         let mut stage = heat_stage(cpu, Purpose::Pump, points, now);
                         if let Stage::Heat(heat) = &mut stage {
                             heat.pump = PUMP_LOAD_PERCENTS.to_vec();
@@ -1624,8 +1661,7 @@ impl Conductor {
     }
 
     /// The speeds and loads beyond the CPU step: hardest first, so no point
-    /// starts in the heat of a harder one, and at each load fastest first,
-    /// so a limit is met before a slower speed is tried.
+    /// starts in the heat of a harder one.
     fn fans_part_extras(&self) -> (Vec<Vec<u8>>, Vec<ExtraAsk>) {
         let full = match self.cpu_threads {
             0 => self.available.logical_cores,
@@ -1654,11 +1690,11 @@ impl Conductor {
                 });
             }
         }
-        for (kind, share) in [(ExtraKind::MediumLoad, 4), (ExtraKind::LightLoad, 8)] {
-            for percent in [100, HEAT_MID_PERCENT, HEAT_LOW_PERCENT, 0] {
-                if percent == HEAT_MID_PERCENT && !self.extras.ladder_middle {
-                    continue;
-                }
+        for (kind, load, share) in [
+            (ExtraKind::MediumLoad, Lighter::Medium, 4),
+            (ExtraKind::LightLoad, Lighter::Light, 8),
+        ] {
+            for percent in self.extras.ladder(load) {
                 points.push(self.at_least(percent));
                 asks.push(ExtraAsk {
                     kind,
@@ -1828,12 +1864,13 @@ impl Conductor {
                     self.stage = match self.options.part {
                         TuningPart::Game => self.new_heat(HeatSource::Gpu, now),
                         TuningPart::Pump => Stage::IdleMinimum(Dwell::new(self.minimums(), now)),
-                        // The Sound part and the quick calibration have engines of their own.
+                        // The other parts have engines of their own.
                         TuningPart::Whole
                         | TuningPart::FansCpu
                         | TuningPart::Sound
                         | TuningPart::SoundCheck
-                        | TuningPart::Quick => self.next_floor(0, now),
+                        | TuningPart::Quick
+                        | TuningPart::Modes => self.next_floor(0, now),
                     };
                     return None;
                 }
@@ -1863,9 +1900,9 @@ impl Conductor {
                     self.steps_done += 1;
                     self.stage = if self.options.part == TuningPart::Pump {
                         // What the slowed pump is set against, in this
-                        // part's own room.
-                        let full = vec![vec![100; self.groups.len()]];
-                        heat_stage(HeatSource::Cpu, Purpose::Fans, full, now)
+                        // part's own room and at speeds a mode runs at.
+                        let held = vec![self.at_least(HEAT_MID_PERCENT)];
+                        heat_stage(HeatSource::Cpu, Purpose::Fans, held, now)
                     } else if self.listening {
                         let id = self.next_listen_id;
                         self.next_listen_id += 1;
@@ -2261,7 +2298,8 @@ impl Conductor {
             self.steps_done += 1;
             return;
         }
-        if dwell.at_full_speed() && load_threads.is_none() {
+        let first_of_pump = self.options.part == TuningPart::Pump;
+        if (dwell.at_full_speed() || first_of_pump) && load_threads.is_none() {
             // Taken from the readings as they are: the two temperatures
             // drift together, so their difference needs no settling.
             let gap = over_liquid(means.get(&Quantity::Liquid));
@@ -2308,13 +2346,6 @@ impl Conductor {
             at_s,
             load_threads,
         };
-        // The first part-load point has every fan at full speed: what the
-        // others at that load are set against, and the part-load point.
-        if let Some(threads) = load_threads.filter(|_| at_full && !limit_reached) {
-            self.record
-                .part_load
-                .get_or_insert_with(|| (threads, point.clone()));
-        }
         self.record.points.push(point);
         self.steps_done += 1;
     }
@@ -2456,7 +2487,12 @@ impl Conductor {
                         self.stage = Stage::Heat(heat);
                         return None;
                     }
-                    if dwell.at_full_speed() {
+                    // The Pump part's first point holds the fans below full,
+                    // and there is nothing without it.
+                    let first_of_pump = self.options.part == TuningPart::Pump
+                        && heat.purpose == Purpose::Fans
+                        && sensor == TempSensor::Cpu;
+                    if dwell.at_full_speed() || first_of_pump {
                         let probing = source == HeatSource::Cpu
                             && sensor == TempSensor::Cpu
                             && heat.purpose == Purpose::Fans
@@ -2473,6 +2509,10 @@ impl Conductor {
                     }
                     dwell.sample(obs);
                     self.record_point(&heat, &dwell, true, false, now);
+                    if let Some(instead) = self.slowed_instead(&heat) {
+                        heat.points.insert(heat.index + 1, instead);
+                        self.step_count += 1;
+                    }
                     heat.index += 1;
                     heat.retried = false;
                     heat.state = HeatState::Recovery { since: now };
@@ -2731,13 +2771,8 @@ impl Conductor {
             (Stage::Done, None) => TuningState::Finished,
             _ => TuningState::Running,
         };
-        let long_points = !self.available.sources.contains_key(&TempSensor::Liquid);
-        let total = f64::from(estimated_seconds(
-            self.groups.len(),
-            &self.options,
-            long_points,
-            roles_known(&self.groups),
-        ));
+        let layout = self.available.layout(&self.groups);
+        let total = f64::from(estimated_seconds(&self.options, layout));
         TuningStatus {
             state,
             run_id: Some(self.run_id),
@@ -2802,7 +2837,7 @@ fn heat_stage(source: HeatSource, purpose: Purpose, points: Vec<Vec<u8>>, now: f
     Stage::Heat(Heat {
         source,
         purpose,
-        part_load: false,
+        raising: false,
         points,
         pump: Vec::new(),
         extras: Vec::new(),
@@ -3205,8 +3240,12 @@ mod tests {
 
     #[test]
     fn a_program_that_was_busy_while_the_pump_idled_does_not_count_against_the_pump() {
-        let mut harness = pumped(true);
-        let mut record = *completed(harness.run(LIMIT));
+        let whole = *completed(pumped(true).run(LIMIT));
+        busy_idle_counts_for_little(whole);
+        busy_idle_counts_for_little(*pump_part_run().1);
+    }
+
+    fn busy_idle_counts_for_little(mut record: crate::profile::RunRecord) {
         let clean = build_profile(record.clone()).pump.unwrap();
         let idle = record.pump_points.iter_mut().find(|point| point.idle);
         *idle.unwrap().values.get_mut(&Quantity::Cpu).unwrap() += 16.0;
@@ -3229,6 +3268,81 @@ mod tests {
             });
         }
         assert_eq!(dwell.resting_values()[&Quantity::Cpu], 50.5);
+    }
+
+    /// `(second it changed, CPU temperature)`, as an idle PC read after a load.
+    const RESTING: [(u32, f32); 49] = [
+        (0, 42.9),
+        (4, 43.0),
+        (5, 43.1),
+        (6, 43.5),
+        (16, 44.0),
+        (17, 43.9),
+        (18, 43.8),
+        (19, 43.6),
+        (23, 43.5),
+        (26, 43.8),
+        (28, 43.6),
+        (36, 43.9),
+        (40, 43.8),
+        (42, 43.9),
+        (46, 44.1),
+        (50, 44.0),
+        (56, 44.2),
+        (57, 44.1),
+        (59, 44.2),
+        (60, 44.1),
+        (64, 44.2),
+        (70, 44.4),
+        (75, 44.5),
+        (77, 44.9),
+        (78, 44.8),
+        (79, 44.6),
+        (87, 44.8),
+        (90, 44.6),
+        (97, 44.9),
+        (107, 45.0),
+        (110, 44.9),
+        (113, 45.0),
+        (117, 45.2),
+        (119, 45.1),
+        (127, 45.4),
+        (130, 45.2),
+        (134, 45.9),
+        (136, 45.8),
+        (137, 45.9),
+        (138, 45.8),
+        (139, 45.6),
+        (140, 45.5),
+        (144, 45.4),
+        (147, 45.6),
+        (149, 45.5),
+        (155, 45.4),
+        (156, 45.5),
+        (158, 45.8),
+        (159, 45.6),
+    ];
+
+    #[test]
+    fn a_point_is_neither_ended_nor_recorded_far_from_what_was_read() {
+        let mut dwell = Dwell::new(vec![11; 3], 0.0);
+        let signal = Signal::Reading(Quantity::Cpu);
+        for second in 0..160u32 {
+            let (_, celsius) = RESTING.iter().rev().find(|(at, _)| *at <= second).unwrap();
+            dwell.sample(&Observation {
+                now_s: f64::from(second),
+                cpu_c: Some(*celsius),
+                ..Observation::default()
+            });
+            let heading = estimate(&dwell.series[&Quantity::Cpu]);
+            let far = heading.is_some_and(|heading| (heading.asymptote - celsius).abs() > 4.0);
+            assert!(!(far && dwell.converged(signal)), "ended at {second} s");
+        }
+        let recorded = dwell.resting_values()[&Quantity::Cpu];
+        assert!(
+            (recorded - 45.6).abs() <= ASYMPTOTE_TRUST_DEGREES,
+            "{recorded}"
+        );
     }
 
     #[test]
@@ -3758,6 +3872,7 @@ mod tests {
             pump: None,
             card: None,
             logical_cores: 16,
+            heard: false,
         };
         let new =
             |groups, available| Conductor::new(1, 0, groups, available, options(false, true), None);
@@ -3987,7 +4102,7 @@ mod tests {
             .iter()
             .filter(|point| point.load_threads.is_none())
             .collect();
-        assert_eq!(full_load.len(), 2);
+        assert_eq!(full_load.len(), 6);
         for point in full_load {
             let cpu = point.values[&Quantity::Cpu];
             assert!((cpu - 68.0).abs() < 0.5, "the CPU sits at its limit: {cpu}");
@@ -3996,35 +4111,44 @@ mod tests {
     }
 
     #[test]
-    fn without_a_liquid_reading_the_fan_points_run_at_half_the_threads() {
+    fn without_a_liquid_reading_each_group_runs_fast_beside_slow_ones_at_full_load() {
         let mut harness = limited();
         let record = completed(harness.run(LIMIT));
-        let plan: Vec<(Vec<u8>, Option<u32>)> = record
+        let plan: Vec<&[u8]> = record
             .points
             .iter()
-            .map(|point| (point.speeds.clone(), point.load_threads))
+            .map(|point| &point.speeds[..])
             .collect();
-        let half = Some(CORES / 2);
         assert_eq!(
             plan,
             [
-                (vec![100, 100, 100], None),
-                (vec![100, 100, 100], half),
-                (vec![30, 100, 100], half),
-                (vec![100, 30, 100], half),
-                (vec![100, 100, 30], half),
-                (vec![60, 60, 60], half),
-                (vec![30, 30, 30], None),
+                [100, 100, 100],
+                [100, 30, 30],
+                [30, 100, 30],
+                [30, 30, 100],
+                [60, 60, 60],
+                [30, 30, 30],
             ]
         );
-        // Under its limit there, the simulator's CPU answers a slowed
-        // radiator group with temperature: 58 °C rising to about 62.
-        let cpu = |index: usize| record.points[index].values[&Quantity::Cpu];
-        assert!((cpu(1) - 58.0).abs() < 0.7, "{}", cpu(1));
-        assert!((cpu(2) - cpu(1) - 3.9).abs() < 0.7, "{}", cpu(2) - cpu(1));
-        let reference = record.part_load.as_ref().expect("a part-load reference");
-        assert_eq!(reference.0, CORES / 2);
-        assert_eq!(reference.1, record.points[1]);
+        assert!(record
+            .points
+            .iter()
+            .all(|point| point.load_threads.is_none()));
+        // At its limit the CPU answers with watts: the radiator group gives
+        // back what the slow speeds cost, the others next to nothing.
+        let watts = |index: usize| record.points[index].power_w.unwrap();
+        let cost = watts(0) - watts(5);
+        assert!(cost > 8.0, "{cost}");
+        assert!(
+            watts(1) - watts(5) > 0.7 * cost,
+            "{} of {cost}",
+            watts(1) - watts(5)
+        );
+        assert!(
+            watts(3) - watts(5) < 0.2 * cost,
+            "{} of {cost}",
+            watts(3) - watts(5)
+        );
 
         let mut unlimited = limited();
         unlimited.cpu_limit = None;
@@ -4039,22 +4163,24 @@ mod tests {
     }
 
     #[test]
-    fn a_board_sensor_that_only_overheats_at_full_load_keeps_every_group_off_its_slow_speed() {
+    fn a_board_sensor_that_overheats_keeps_every_group_off_its_slow_speed_until_one_is_to_blame() {
         let mut harness = limited();
         harness.cpu_limit = None;
         harness.hot_board = Some((2, 30));
         harness.hot_board_needs_full_load = true;
-        let record = completed(harness.run(LIMIT));
-        let blocked: Vec<&SteadyPoint> =
-            record.points.iter().filter(|point| point.blocked).collect();
-        assert_eq!(blocked.len(), 1, "{blocked:?}");
-        assert_eq!(blocked[0].speeds, vec![30, 30, 30]);
-        assert_eq!(blocked[0].load_threads, None);
-        // Which group that sensor needs was only measured at half load,
-        // where it stayed cool, so at full load none may run that slowly.
+        let mut record = completed(harness.run(LIMIT));
+        let loaded = |record: &crate::profile::RunRecord| {
+            let plant = crate::profile::plant(&build_profile(record.clone()));
+            crate::optimize::best_speeds_at(&plant, (1.0, 0.0), 1.0)
+        };
+        // It stayed cool with the others slow and the third group fast.
+        let third = loaded(&record);
+        assert!(third[2] > 30 && third[1] <= 30, "{third:?}");
+
+        record.points.retain(|point| point.speeds != [30, 30, 100]);
+        let any = loaded(&record);
+        assert!(any.iter().all(|speed| *speed > 30), "{any:?}");
         let plant = crate::profile::plant(&build_profile(*record));
-        let loaded = crate::optimize::best_speeds_at(&plant, (1.0, 0.0), 1.0);
-        assert!(loaded.iter().all(|speed| *speed > 30), "{loaded:?}");
         let lighter = crate::optimize::best_speeds_at(&plant, (0.5, 0.0), 1.0);
         assert!(lighter.iter().any(|speed| *speed <= 30), "{lighter:?}");
     }
@@ -4078,15 +4204,15 @@ mod tests {
     }
 
     #[test]
-    fn half_load_that_still_reaches_the_limit_is_reported() {
-        let mut harness = limited();
-        harness.cpu_limit = Some(57.0);
-        let profile = build_profile(*completed(harness.run(LIMIT)));
+    fn fan_points_at_half_load_from_an_earlier_version_that_met_the_limit_are_reported() {
+        let mut record = *completed(limited().run(LIMIT));
+        assert!(finding(&build_profile(record.clone()), "partLoadLimited").is_none());
+        for point in &mut record.points[1..5] {
+            point.load_threads = Some(CORES / 2);
+        }
+        let profile = build_profile(record);
         let told = finding(&profile, "partLoadLimited").expect("partLoadLimited");
-        assert_eq!(told.ui.params["celsius"], "57");
-
-        let roomy = build_profile(*completed(limited().run(LIMIT)));
-        assert!(finding(&roomy, "partLoadLimited").is_none());
+        assert_eq!(told.ui.params["celsius"], "68");
     }
 
     #[test]
@@ -4178,7 +4304,7 @@ mod tests {
         let quiet = radiator_speed_at(CoolingMode::Quiet, limit);
         let performance = radiator_speed_at(CoolingMode::Performance, limit);
         assert!(quiet + 10.0 <= performance, "{quiet} against {performance}");
-        assert!(quiet < 90.0, "{quiet}");
+        assert!(quiet <= 90.0, "{quiet}");
         for near in [limit - 2.0, limit + 0.5] {
             let there = radiator_speed_at(CoolingMode::Quiet, near);
             // The protection floor may lift a slow curve a little here.
@@ -4195,7 +4321,10 @@ mod tests {
         let blocked: Vec<&SteadyPoint> =
             record.points.iter().filter(|point| point.blocked).collect();
         let speeds: Vec<&Vec<u8>> = blocked.iter().map(|point| &point.speeds).collect();
-        assert_eq!(speeds, [&vec![100, 100, 30], &vec![30, 30, 30]]);
+        assert_eq!(
+            speeds,
+            [&vec![100, 30, 30], &vec![30, 100, 30], &vec![30, 30, 30]]
+        );
         assert_eq!(blocked[0].extras["MOS"], 104.0);
         let profile = build_profile(*record);
         let plant = crate::profile::plant(&profile);
@@ -4334,7 +4463,7 @@ mod tests {
                 *seconds.entry(status.step).or_default() += 1;
             }
         }
-        // The first point, five at half load, every fan slow, the first again.
+        // Five fan points, the first again, half load, every fan slow.
         assert_eq!(seconds.len(), 8, "{seconds:?}");
         for (step, lasted) in seconds {
             assert!(
@@ -4514,7 +4643,7 @@ mod tests {
             .iter()
             .filter(|status| status.wants_cpu_load && status.cpu_load_threads == CORES / 2)
             .count();
-        assert!(halved >= 5 * 298, "{halved}");
+        assert!(halved >= 298, "{halved}");
         assert_eq!(harness.statuses.last().unwrap().cpu_load_threads, 0);
         let part = build_profile(*record).part_load.expect("part load");
         assert_eq!(part.threads, CORES / 2);
@@ -5161,7 +5290,7 @@ mod tests {
     }
 
     #[test]
-    fn the_fans_part_measures_light_and_medium_load_at_four_fan_speeds() {
+    fn the_fans_part_measures_light_and_medium_load_and_ends_each_where_it_began() {
         let mut harness = Harness::fans_part(Truth::three_groups(), part(TuningPart::FansCpu), &[]);
         let record = completed(harness.run(LIMIT));
         for (kind, threads) in [
@@ -5170,15 +5299,18 @@ mod tests {
         ] {
             let points = extras_of(&record, kind);
             let speeds: Vec<u8> = points.iter().map(|point| point.speeds[0]).collect();
-            assert_eq!(speeds, [100, 60, 30, FIRMWARE_MIN]);
+            assert_eq!(&speeds[..3], [100, 60, 30]);
+            assert_eq!(speeds.last(), Some(&100));
+            let slowest = speeds.contains(&FIRMWARE_MIN);
+            assert_eq!(slowest, kind == ExtraKind::LightLoad, "{speeds:?}");
             assert!(points
                 .iter()
                 .all(|point| point.load_threads == Some(threads) && point.power_w.is_some()));
             let cpu = |index: usize| points[index].values[&Quantity::Cpu];
             assert!(
-                cpu(3) > cpu(0) + 1.0,
+                cpu(2) > cpu(0) + 0.5,
                 "slow fans read no warmer: {} against {}",
-                cpu(3),
+                cpu(2),
                 cpu(0)
             );
         }
@@ -5196,19 +5328,138 @@ mod tests {
     }
 
     #[test]
-    fn the_airflow_pair_runs_only_when_intakes_and_exhausts_are_known() {
+    fn the_airflow_pair_runs_only_where_several_groups_blow_each_way() {
         let (intake, exhaust) = (Some(FanRole::Intake), Some(FanRole::Exhaust));
         let run = |roles: &[Option<FanRole>]| {
             let options = part(TuningPart::FansCpu);
-            let mut harness = Harness::fans_part(Truth::three_groups(), options, roles);
+            let truth = Truth {
+                cpu_side: vec![2.0; roles.len()],
+                gpu_side: vec![1.0; roles.len()],
+                gpu_temp: vec![1.0; roles.len()],
+                gpu_fan: vec![1.0; roles.len()],
+                ..Truth::three_groups()
+            };
+            let mut harness = Harness::fans_part(truth, options, roles);
             completed(harness.run(LIMIT))
         };
-        let known = run(&[exhaust, intake, None]);
+        let known = run(&[exhaust, intake, exhaust, intake]);
         let speeds = |kind| extras_of(&known, kind)[0].speeds.clone();
-        assert_eq!(speeds(ExtraKind::IntakeFast), [30, 100, 60]);
-        assert_eq!(speeds(ExtraKind::ExhaustFast), [100, 30, 60]);
-        let one_sided = run(&[intake, intake, None]);
-        assert!(extras_of(&one_sided, ExtraKind::IntakeFast).is_empty());
+        assert_eq!(speeds(ExtraKind::IntakeFast), [30, 100, 30, 100]);
+        assert_eq!(speeds(ExtraKind::ExhaustFast), [100, 30, 100, 30]);
+        // One exhaust fast beside slow intakes is a fan point already.
+        let single = run(&[intake, exhaust, intake]);
+        assert!(extras_of(&single, ExtraKind::IntakeFast).is_empty());
+    }
+
+    #[test]
+    fn a_room_that_warms_during_a_lighter_load_does_not_pass_for_slow_fans() {
+        let loads = |warming: f32| {
+            let options = part(TuningPart::FansCpu);
+            let mut harness = Harness::fans_part(Truth::three_groups(), options, &[]);
+            harness.room_warming = warming;
+            build_profile(*completed(harness.run(LIMIT))).loads
+        };
+        let slowing_costs = |loads: &[lianli_shared::tuning::MeasuredLoad]| -> Vec<f32> {
+            let each = loads.iter();
+            each.map(|load| {
+                assert!(load.steps[1..].iter().all(|step| step.speeds[0] < 100));
+                load.steps[2].cpu_c - load.steps[0].cpu_c
+            })
+            .collect()
+        };
+        let (steady, warming) = (slowing_costs(&loads(0.0)), slowing_costs(&loads(5.0)));
+        assert_eq!(steady.len(), 2);
+        for (steady, warming) in steady.iter().zip(&warming) {
+            assert!((steady - warming).abs() < 0.3, "{steady} against {warming}");
+        }
+    }
+
+    #[test]
+    fn a_group_that_cannot_run_fast_alone_is_measured_slow_alone() {
+        let mut truth = Truth::three_groups();
+        truth.cpu_gap = 46.0;
+        // Only with the first group fast does this PC stay under its soft limit.
+        truth.cpu_side = vec![6.0, 0.5, 0.5];
+        let mut harness = Harness::with(truth, options(false, false), false, true);
+        let record = completed(harness.run(LIMIT));
+        let points: Vec<(&[u8], bool)> = record
+            .points
+            .iter()
+            .map(|point| (&point.speeds[..], point.limit_reached))
+            .collect();
+        assert_eq!(
+            points[1..],
+            [
+                (&[100, 30, 30][..], false),
+                (&[30, 100, 30][..], true),
+                (&[100, 30, 100][..], false),
+                (&[30, 30, 100][..], true),
+                (&[100, 100, 30][..], false),
+                (&[60, 60, 60][..], false),
+            ]
+        );
+        let last = harness.statuses.last().unwrap();
+        assert!(last.step <= last.step_count, "{last:?}");
+    }
+
+    #[test]
+    fn two_groups_that_both_overheat_are_each_tried_once() {
+        let mut truth = Truth::three_groups();
+        for list in [
+            &mut truth.cpu_side,
+            &mut truth.gpu_side,
+            &mut truth.gpu_temp,
+            &mut truth.gpu_fan,
+        ] {
+            list.truncate(2);
+        }
+        truth.cpu_gap = 46.0;
+        truth.cpu_side = vec![6.0, 6.0];
+        let mut harness = Harness::with(truth, options(false, false), false, true);
+        let record = completed(harness.run(LIMIT));
+        let speeds: Vec<&[u8]> = record
+            .points
+            .iter()
+            .map(|point| &point.speeds[..])
+            .collect();
+        assert_eq!(speeds, [&[100, 100][..], &[100, 30], &[30, 100], &[60, 60]]);
+        assert!(record.points[1].limit_reached && record.points[2].limit_reached);
+    }
+
+    #[test]
+    fn one_group_that_overheats_at_the_middle_speed_is_not_tried_slower() {
+        let mut truth = Truth::one_group();
+        truth.cpu_gap = 46.0;
+        truth.cpu_side = vec![20.0];
+        let mut harness = Harness::with(truth, options(false, false), false, true);
+        let record = completed(harness.run(LIMIT));
+        let speeds: Vec<&[u8]> = record
+            .points
+            .iter()
+            .map(|point| &point.speeds[..])
+            .collect();
+        assert_eq!(speeds, [[100], [60]]);
+        assert!(record.points[1].limit_reached);
+    }
+
+    #[test]
+    fn a_pump_part_that_is_too_hot_at_full_load_goes_on_with_half_of_it() {
+        let mut truth = Truth::three_groups();
+        truth.cpu_gap = 60.0;
+        truth.cpu_side = vec![3.0, 0.3, 0.0];
+        let options = TuningOptions {
+            part: TuningPart::Pump,
+            include_pump: true,
+            ..options(false, false)
+        };
+        let seed = GameSeed {
+            group_min: vec![11; 3],
+        };
+        let mut harness = Harness::pump_part(truth, options, seed);
+        let record = completed(harness.run(LIMIT));
+        assert_eq!(record.cpu_load_threads, CORES / 2);
+        let slowed = record.pump_points.iter().filter(|point| !point.idle);
+        assert_eq!(slowed.count(), 2);
     }
 
     #[test]
@@ -5231,7 +5482,7 @@ mod tests {
         let medium = extras_of(&record, ExtraKind::MediumLoad);
         assert_eq!(medium.len(), 3, "the minimum speed was still tried");
         assert!(medium[2].limit_reached);
-        assert_eq!(extras_of(&record, ExtraKind::LightLoad).len(), 4);
+        assert_eq!(extras_of(&record, ExtraKind::LightLoad).len(), 5);
     }
 
     #[test]
@@ -5336,6 +5587,7 @@ mod tests {
                 pump: None,
                 card: None,
                 logical_cores: 16,
+                heard: false,
             };
             let options = TuningOptions {
                 include_gpu,

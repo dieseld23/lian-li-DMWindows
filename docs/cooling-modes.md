@@ -42,8 +42,8 @@ fans follow the temperature. The card shows it under the mode.
 1. **Run a test**, one part at a time.
 2. **Describe your PC**: fan models, which way each group blows, where it
    sits, what is in the way of the air, and what you want from each mode.
-   Do this before the Fans and CPU part if you can. Knowing which groups are
-   intakes and which are exhausts lets it compare the two.
+   With several intake groups and several exhaust groups, do this before the
+   Fans and CPU part: it then also compares the two sides.
 3. **Export for an AI.** The app writes a folder. Nothing is sent anywhere.
 4. Give the folder to an AI, or paste `INSTRUCTIONS.md` if it takes no files.
 5. **Import an answer.** The app checks the answer and offers its modes.
@@ -93,8 +93,11 @@ A later Fans and CPU part replaces it.
 
 ## The parts of the test
 
-**Fans and CPU** runs by itself and comes first. With three fan groups and no
-liquid temperature it takes a little over two hours.
+The best order is Sound, Fans and CPU, Pump, and then Modes. Knowing the noise
+of each speed first makes the modes better, and Modes tries the result.
+
+**Fans and CPU** runs by itself. With three fan groups and no liquid
+temperature it takes a little over two hours.
 
 1. Baseline: fans at full speed with the PC idle.
 2. Minimum speed: each group is slowed to the lowest speed it accepts. If a
@@ -102,12 +105,17 @@ liquid temperature it takes a little over two hours.
    group for less than that.
 3. Sweep: each group steps through its speeds with no load, to record speed
    and loudness.
-4. CPU load at full and half of the CPU's threads, with several combinations
-   of fan speeds.
-5. Light and medium CPU load, each at four fan speeds. This is what a PC
-   spends its day at.
-6. Intakes fast with exhausts slow, then the reverse, if you said which is
-   which.
+4. The CPU at full load with several combinations of fan speeds. Without a
+   liquid temperature each group in turn runs fast while the others are slow.
+   A CPU that holds itself at a temperature limit answers with power, and this
+   way each group's share of it shows clearly.
+5. Medium and light CPU load, which is what a PC spends its day at. Each ends
+   with the speeds it began with, because the air going into a PC can change
+   by a few degrees meanwhile and would otherwise pass for the fans' doing. The
+   very slowest speed is only tried if no Sound test has said how fast the
+   fans can turn unheard.
+6. Intakes fast with exhausts slow, then the reverse, if there are at least two
+   groups each way.
 7. The load switched on and off, to record how the CPU's reading jumps.
 8. The load gone, to see how fast the heat leaves.
 
@@ -115,9 +123,9 @@ If the estimate would run past the time limit, the app leaves out the intake
 comparison first and says so.
 
 **Pump** runs by itself. It appears when the PC has one pump that this app
-controls and that reports its speed. It holds the fans still and runs the pump
-at full, middle and minimum speed under full load, at full and minimum speed
-under medium load, and at idle. It takes about 50 minutes.
+controls and that reports its speed. It holds the fans at 60%, close to what
+the modes use, and runs the pump at full, middle and minimum speed under full
+load, at full and minimum speed under medium load, and at idle. It takes about 50 minutes.
 
 **Sound** runs by itself with nothing loaded, and needs a microphone. It takes
 about 25 minutes with three fan groups, or about an hour as the **Enhanced**
@@ -130,7 +138,7 @@ makes no modes: run Fans and CPU or Quick as well, before or after.
    fans with the pump, each pair of groups, and each fan by itself. A whine or
    a resonance is found at whatever speed it sits.
 3. It plays the speeds that Quiet, Balanced and Performance use at 55 and at
-   75 °C, and tells how loud they are.
+   75 °C and under full load, and tells how loud they are.
 4. It sends each group from a slow speed to a fast one at once. Some fans get
    louder on the way than they are once there. If one does, the test tries
    slower and slower ramps, and Quiet and Balanced use the fastest quiet one.
@@ -147,9 +155,13 @@ makes no modes: run Fans and CPU or Quick as well, before or after.
   short of air or has a worn bearing often sounds unlike its neighbors.
 - **You can stop it.** Finished pieces are kept, and the next Sound test within
   a day goes on from there if the microphone and its level are the same.
+- **A fan that never reports its speed** while it runs alone is tried again, at
+  most twice. If its reports still stay away it is shown as not heard, because
+  nobody knows whether it turned.
 - **Parts that amplify each other** are told: pairs of groups, or the fans with
-  the pump, that are clearly louder together than their noises add up to.
-  Quiet and Balanced keep such a pair at slightly different speeds.
+  the pump, that are clearly louder together than their noises add up to. Such
+  a pair of groups is also heard with one of them a little faster. If that
+  helps, Quiet and Balanced keep them at slightly different speeds.
 - **The graphics card's fans** can be listened to as well. This is off unless
   you tick it, and is offered for a PC with one NVIDIA card on Windows. The app
   sets the card's fans for about a minute, or about four in the enhanced test, never slower than the driver allows,
@@ -168,7 +180,9 @@ the pitch slider to look closer.
 **Normal or Enhanced.** Normal is all the modes need. Enhanced then also holds
 all fans, each group, the pump, the card's fans if you ticked them, and each
 fan by itself at steady speeds and listens to each for 20 seconds. Nothing
-changes speed meanwhile, so pitches are sharp instead of smeared. If a Normal
+changes speed meanwhile, so pitches are sharp instead of smeared. Where a group
+got much louder from one speed to the next, or a speed was uncertain, those
+speeds are held too, and what they give replaces the uncertain figure. If a Normal
 test finished within the last week, with the same fans and microphone, only
 this part is added to it.
 
@@ -191,6 +205,16 @@ the loudness and fan speeds from Fans and CPU, so that part need not be run
 again. If the hardware does not let one fan of a group run alone, the group is
 measured as a whole.
 
+**Modes** runs by itself and tries the modes on offer, including those from an
+imported answer. It takes about 50 minutes with three modes. Each mode is
+followed the way the daemon would follow it, for several minutes with the CPU at
+full load and again at medium load. Before and after, every fan and the pump run
+at full speed for comparison. **Findings** then shows the speeds each mode
+settled at, the CPU temperature, how much CPU power it gave up, and with a
+microphone how loud it was, beside what the app had worked out. A mode that lets
+something get too hot is stopped at once with the fans at full speed, and it is
+marked. Once the modes change, their old trial no longer counts.
+
 **Game** needs you at the PC. The app asks you to start a game or a looping
 benchmark. It measures several fan speeds, then the game with part of the CPU
 loaded as well, then fifteen minutes of the game running on.
@@ -204,8 +228,8 @@ choose a mode afterwards.
 
 ## Running tests while you are away
 
-Under **Run a test**, **Run tests while I'm away** plans Fans and CPU, Pump,
-Sound and Quick, in that order whatever order you pick them in. The Game part
+Under **Run a test**, **Run tests while I'm away** plans Sound, Fans and CPU,
+Pump, Modes and Quick, in that order whatever order you pick them in. The Game part
 needs someone to start the game, so it is not offered.
 
 - They start as soon as you are away, or at a time you set. In both cases each
@@ -226,17 +250,18 @@ needs someone to start the game, so it is not offered.
 
 ## Deleting results
 
-**Findings** has a **Delete** button at each test and one for all of them. A
-deleted test cannot be brought back. The modes are worked out again from what is
-left, and there are none without Fans and CPU or Quick. Deleting the Sound test
-deletes the recordings too, and deleting everything also removes an imported
-answer. The fans keep the settings they have at that moment.
+**Findings** has a **Delete** button at each test and one for all of them. The
+modes are worked out again from what is left, and there are none without Fans
+and CPU or Quick. **Bring back deleted tests** undoes it, until the same test has
+been run again or the fans have changed. Deleting the Sound test deletes the
+recordings for good, and deleting everything also removes an imported answer. The fans keep the settings they have at that moment.
 
 ## Listening with a microphone
 
 On Windows the app can listen. It measures how loud the PC is and finds tones
 that stand out, such as a hum or a whine. The **Sound** part is made for this,
-and Quick takes a short listen. The long parts do not listen: noise measured
+and Quick takes a short listen. Modes listens to each mode as it runs. Fans and
+CPU, Pump and Game do not listen: noise measured
 one part at a time in a quiet room says more, and the app and the AI export
 add it up for every fan speed that was held in the other parts.
 
@@ -268,7 +293,7 @@ as long as the microphone stays where it is, at the same level.
 |---|---|
 | `INSTRUCTIONS.md` | What to do, your description, the measurements, the rules and the answer format. Enough by itself |
 | `summary.json` | The same measurements as data |
-| `run_fans_cpu.csv`, `run_pump.csv`, `run_sound.csv`, `run_game.csv` | One row for each second of each part you ran |
+| `run_fans_cpu.csv`, `run_pump.csv`, `run_sound.csv`, `run_game.csv`, `run_modes.csv` | One row for each second of each part you ran |
 | `answer_app.json` | The app's own modes, in the answer format |
 | `pc.md` | Your description |
 

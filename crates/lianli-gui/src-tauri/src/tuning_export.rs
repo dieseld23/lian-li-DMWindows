@@ -113,6 +113,7 @@ fn export_to(parent: &Path, stamp: &str) -> Result<PathBuf, CommandError> {
             TuningPart::Pump => "run_pump.csv",
             TuningPart::Sound | TuningPart::SoundCheck => "run_sound.csv",
             TuningPart::Quick => "run_quick.csv",
+            TuningPart::Modes => "run_modes.csv",
             TuningPart::Whole | TuningPart::FansCpu => "run_fans_cpu.csv",
         };
         write_log(&folder.join(name), |offset| {

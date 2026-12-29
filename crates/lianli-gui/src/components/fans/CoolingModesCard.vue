@@ -8,6 +8,7 @@ import { useDevicesStore } from "@/stores/devices";
 import { useLanguageStore } from "@/stores/language";
 import { useTuningStore } from "@/stores/tuning";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
+import DeletedTests from "@/components/fans/DeletedTests.vue";
 import SoundDetail from "@/components/fans/SoundDetail.vue";
 import FindingsWindow from "@/components/fans/FindingsWindow.vue";
 import ImportAnswer from "@/components/fans/ImportAnswer.vue";
@@ -33,6 +34,7 @@ import type {
 
 const CAPABILITY = "cooling_tuning";
 const QUICK_CAPABILITY = "quick_calibration";
+const MODES_CAPABILITY = "mode_check";
 
 const config = useConfigStore();
 const daemon = useDaemonStore();
@@ -58,6 +60,7 @@ const PHASE_KEYS: Record<TuningPhase, MessageKey> = {
   soak: "tuning.phase.soak",
   pump: "tuning.phase.pump",
   sound: "tuning.phase.sound",
+  modes: "tuning.phase.modes",
   cooldown: "tuning.phase.cooldown",
 };
 const LEFT_OUT_KEYS: Record<TuningLeftOut, MessageKey> = {
@@ -83,6 +86,7 @@ const PART_HINT_KEYS: Record<TuningPart, MessageKey> = {
   pump: "tuning.card.partPumpHint",
   sound: "tuning.card.partSoundHint",
   game: "tuning.card.partGameHint",
+  modes: "tuning.card.partModesHint",
   sound_check: "tuning.microphone.checkHint",
 };
 const PART_CONFIRM_KEYS: Record<TuningPart, MessageKey> = {
@@ -91,13 +95,14 @@ const PART_CONFIRM_KEYS: Record<TuningPart, MessageKey> = {
   pump: "tuning.confirm.contentPump",
   sound: "tuning.confirm.contentSound",
   game: "tuning.confirm.contentGame",
+  modes: "tuning.confirm.contentModes",
   sound_check: "tuning.confirm.contentSound",
 };
 
 
 
 const part = ref<TuningPart>("fans_cpu");
-/** The quick calibration listens for itself. The long parts leave that to the Sound part. */
+/** The quick calibration and the trial of the modes listen for themselves. The other parts leave that to the Sound part. */
 const listenQuickly = ref(true);
 /** Off until asked for: it takes the card's fans over for a minute. */
 const includeCard = ref(false);
@@ -109,12 +114,14 @@ const exporting = ref(false);
 
 const supported = computed(() => daemon.connected && (daemon.info?.capabilities ?? []).includes(CAPABILITY));
 const offersQuick = computed(() => (daemon.info?.capabilities ?? []).includes(QUICK_CAPABILITY));
+const offersModes = computed(() => offered.value.length > 0 && (daemon.info?.capabilities ?? []).includes(MODES_CAPABILITY));
+const mayListen = computed(() => part.value === "quick" || part.value === "modes");
 const status = computed(() => tuning.status);
 const profile = computed(() => tuning.view?.profile ?? null);
 const options = computed<TuningOptions>(() => ({
   part: part.value,
   depth: "quick",
-  use_microphone: tuning.microphoneAvailable && (part.value === "sound" || (part.value === "quick" && listenQuickly.value)),
+  use_microphone: tuning.microphoneAvailable && (part.value === "sound" || (mayListen.value && listenQuickly.value)),
   include_gpu: part.value === "game",
   include_pump: true,
   include_card: part.value === "sound" && includeCard.value && (tuning.view?.card_testable ?? false),
@@ -138,9 +145,10 @@ const stoppingReason = computed(() => {
 
 const partOptions = computed(() => [
   ...(offersQuick.value ? [{ value: "quick" as const, label: t("tuning.card.partQuick") }] : []),
+  ...(tuning.microphoneAvailable ? [{ value: "sound" as const, label: t("tuning.card.partSound") }] : []),
   { value: "fans_cpu" as const, label: t("tuning.card.partFansCpu") },
   ...(tuning.view?.pump_testable ? [{ value: "pump" as const, label: t("tuning.card.partPump") }] : []),
-  ...(tuning.microphoneAvailable ? [{ value: "sound" as const, label: t("tuning.card.partSound") }] : []),
+  ...(offersModes.value ? [{ value: "modes" as const, label: t("tuning.card.partModes") }] : []),
   { value: "game" as const, label: t("tuning.card.partGame") },
 ]);
 const imported = computed(() => profile.value?.imported ?? null);
@@ -207,6 +215,8 @@ function focusText(focus: TuningFocus) {
       return t("tuning.doing.card");
     case "mode":
       return t("tuning.doing.mode", { mode: t(MODE_KEYS[focus.mode]), celsius: focus.cpu_c });
+    case "trial":
+      return t(focus.load === "full" ? "tuning.doing.trialFull" : "tuning.doing.trialMedium", { mode: t(MODE_KEYS[focus.mode]) });
   }
 }
 const doingText = computed(() => {
@@ -469,9 +479,12 @@ onUnmounted(() => tuning.unwatch());
           <span class="hint">{{ unread ? t("tuning.findings.ready") : calibrated }}</span>
         </div>
         </template>
-        <p v-else class="muted">
-          {{ t(status?.state === "finished" && tuning.startedPart === "sound" ? "tuning.card.soundAlone" : "tuning.card.intro") }}
-        </p>
+        <template v-else>
+          <p class="muted">
+            {{ t(status?.state === "finished" && tuning.startedPart === "sound" ? "tuning.card.soundAlone" : "tuning.card.intro") }}
+          </p>
+          <DeletedTests />
+        </template>
 
         <ol class="steps">
           <li>
@@ -499,7 +512,7 @@ onUnmounted(() => tuning.unwatch());
           <span v-if="minutes !== null" class="hint">{{ t("tuning.card.duration", { minutes }) }}</span>
         </div>
         <p class="hint">{{ t(PART_HINT_KEYS[part]) }}</p>
-        <div v-if="part !== 'sound' && part !== 'quick'" class="setup">
+        <div v-if="part !== 'sound' && !mayListen" class="setup">
           <label class="muted" for="tuning-room-start">{{ t("tuning.card.roomStart") }}</label>
           <n-input-number
             v-model:value="roomStart"
@@ -511,12 +524,12 @@ onUnmounted(() => tuning.unwatch());
             :placeholder="t('tuning.card.roomPlaceholder')"
           />
         </div>
-        <template v-if="tuning.microphoneAvailable && (part === 'quick' || part === 'sound')">
-          <template v-if="part === 'quick'">
+        <template v-if="tuning.microphoneAvailable && (mayListen || part === 'sound')">
+          <template v-if="mayListen">
             <n-checkbox v-model:checked="listenQuickly">{{ t("tuning.card.useMicrophone") }}</n-checkbox>
-            <p class="hint option-hint">{{ t("tuning.card.useMicrophoneQuickHint") }}</p>
+            <p class="hint option-hint">{{ t(part === "quick" ? "tuning.card.useMicrophoneQuickHint" : "tuning.card.useMicrophoneModesHint") }}</p>
           </template>
-          <MicrophonePicker v-if="part === 'sound' || listenQuickly" :class="{ 'option-indent': part === 'quick' }">
+          <MicrophonePicker v-if="part === 'sound' || listenQuickly" :class="{ 'option-indent': mayListen }">
             <n-button size="small" @click="panel = 'microphone'">{{ t("tuning.card.microphoneSetup") }}</n-button>
           </MicrophonePicker>
         </template>
