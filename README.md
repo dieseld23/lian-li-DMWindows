@@ -156,7 +156,7 @@ The state of each feature on the test machine:
 | Lighting effects | Reported working on the wireless fan groups. Not every effect was tried |
 | OpenRGB SDK server | Reported working on the test machine |
 | Running as a Windows service | Works. Starting at boot is configured but not yet confirmed after a restart |
-| Setup program | In [Releases](https://github.com/dieseld23/lian-li-DMWindows/releases). Installing, updating in place and uninstalling were tested in Windows Sandbox, without devices attached. The 1.4.1-Win setup file also updated the test machine in place; the current one has not been run on a PC with devices |
+| Setup program | In [Releases](https://github.com/dieseld23/lian-li-DMWindows/releases). Installing, updating in place and uninstalling were tested in Windows Sandbox, without devices attached. The 1.4.1-Win.3 setup file also updated the test machine in place, with its devices attached, and kept its settings and calibration results |
 | Motherboard fan-header sync | Not available yet |
 | LCD template catalog downloads | Not available yet |
 | Using a screen as an extra monitor (Desktop mode) | Not available on Windows |
