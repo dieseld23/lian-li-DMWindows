@@ -146,7 +146,7 @@ The state of each feature on the test machine:
 | Temperature-driven fan curves | Work on the wireless fan groups |
 | A temperature sensor per fan group | Added in 1.4.1-Win. Not yet tested |
 | AIO pump on its own curve | Works on the HydroShift LCD AIO. Fixed speed and motherboard sync are not yet tested |
-| Cooling modes and fan calibration | Experimental. The Quick, Fans and CPU, Pump and normal Sound calibrations have run from start to finish on the test machine, and planned ones started there by themselves. Modes has run there once, without a microphone. Enhanced sound and Game have not yet run to the end. See [Cooling modes and fan calibration](#cooling-modes-and-fan-calibration) |
+| Cooling modes and fan calibration | Experimental. The Quick, Fans and CPU, Pump and normal Sound calibrations have run from start to finish on the test machine, and planned ones started there by themselves. Modes has run there with and without a microphone. Enhanced sound and Game have not yet run to the end. See [Cooling modes and fan calibration](#cooling-modes-and-fan-calibration) |
 | Motherboard temperatures | Work on the MSI MAG X870E Tomahawk WiFi. Other boards are read only after you turn on a setting; see [docs/windows-sensors.md](docs/windows-sensors.md) |
 | Drive temperatures | Listed for NVMe drives |
 | Intel CPU temperature | Added in 1.4.1-Win. Not yet tested on Intel hardware |
@@ -321,6 +321,11 @@ expects from each. The other parts improve or check them.
 full load, and bringing back deleted results. Earlier versions also call each
 part a test.
 
+**New in 1.4.1-Win.4.** Findings say when another program was probably busy
+during a calibration, and the export for an AI shows the fan speeds the pump
+was really measured at. If you exported with an earlier version after a Pump
+calibration, export again before you ask an AI.
+
 - **A mode is ordinary fan curves.** Choosing one writes curves named after
   the mode and the group, such as `Quiet: Rear Fans`, which you can inspect and
   edit. A curve you made yourself is never replaced. The fans change speed
@@ -330,7 +335,9 @@ part a test.
   the tray is enough. Windows only for now.
 - **Findings** list what the calibration showed, such as a fan that turns much
   slower than its neighbors or a speed above which more noise buys almost no
-  cooling. A part's results can be deleted, and brought back until that part
+  cooling. They also say when another program was probably busy during a
+  calibration, which shifts the figures, so quit programs that work in the
+  background first. A part's results can be deleted, and brought back until that part
   is run again or the fans change. Deleted sound recordings do not come back.
 - **The Sound part draws what each part sounds like** across its speeds. Its
   Enhanced form holds steady speeds for a sharper picture and keeps its
