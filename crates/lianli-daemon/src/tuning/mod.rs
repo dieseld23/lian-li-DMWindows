@@ -17,9 +17,9 @@ use lianli_shared::pc_description::{KnownGroup, PcDescription, PcDescriptionView
 use lianli_shared::sensors::SensorSource;
 use lianli_shared::systeminfo::SysSensor;
 use lianli_shared::tuning::{
-    CoolingMode, CoolingProfile, ImportNote, ImportedSet, LegSource, LoudnessReport, RoomMoment,
-    SoundPictures, TuningAction, TuningClientUpdate, TuningOptions, TuningPart, TuningState,
-    TuningStatus,
+    CoolingMode, CoolingProfile, ImportNote, ImportedSet, LegSource, LoudnessReport, ModePlan,
+    RoomMoment, SoundPictures, TuningAction, TuningClientUpdate, TuningOptions, TuningPart,
+    TuningState, TuningStatus,
 };
 use lianli_shared::ui_message::{UiError, UiMessage};
 use lianli_tuning::conductor::{
@@ -174,9 +174,9 @@ fn preflight_refusal(error: PreflightError) -> UiError {
     }
 }
 
-/// The boards and drives an answer wants followed that have no sensor now.
-fn unread_parts(set: &ImportedSet, known: &BTreeMap<String, SensorSource>) -> BTreeSet<String> {
-    set.modes
+/// The boards and drives these modes want followed that have no known sensor.
+fn unread_parts(modes: &[ModePlan], known: &BTreeMap<String, SensorSource>) -> BTreeSet<String> {
+    modes
         .iter()
         .flat_map(|plan| plan.also.iter().flatten())
         .filter_map(|leg| match &leg.follows {
@@ -184,6 +184,28 @@ fn unread_parts(set: &ImportedSet, known: &BTreeMap<String, SensorSource>) -> BT
             _ => None,
         })
         .collect()
+}
+
+/// Looks up the sensors of the parts the modes follow, where the profile does
+/// not name them. Without one, fans would not answer to that part. Returns
+/// whether any was found.
+fn find_missing_parts(
+    profile: &mut CoolingProfile,
+    sensors: impl FnOnce() -> BTreeMap<String, SensorSource>,
+) -> bool {
+    let missing = unread_parts(profile.offered(), &profile.part_sources);
+    if missing.is_empty() {
+        return false;
+    }
+    let mut sensors = sensors();
+    sensors.retain(|part, _| missing.contains(part));
+    let found = !sensors.is_empty();
+    profile.part_sources.extend(sensors);
+    let lost = unread_parts(profile.offered(), &profile.part_sources);
+    if !lost.is_empty() {
+        warn!("No fans follow these parts, since they cannot be read: {lost:?}");
+    }
+    found
 }
 
 fn now_unix() -> u64 {
@@ -506,6 +528,19 @@ impl TuningHost {
             .clone()
     }
 
+    /// The profile with a sensor for every part its modes follow. One worked
+    /// out from the measurements alone does not know them yet.
+    pub fn profile_to_apply(&self) -> Option<CoolingProfile> {
+        let mut profile = self.profile()?;
+        if find_missing_parts(&mut profile, runner::part_sources) {
+            if let Err(error) = store::save(&self.profile_path, &profile) {
+                warn!("Cooling profile could not be saved: {error:#}");
+            }
+            self.inner.lock().profile = Some(Some(profile.clone()));
+        }
+        Some(profile)
+    }
+
     /// What the user wrote, with the groups the test can measure now. A
     /// group that is away keeps its description but is not offered.
     pub fn description(&self, state: &SharedState) -> PcDescriptionView {
@@ -578,7 +613,7 @@ impl TuningHost {
             .map_err(import_refusal)?;
         let mut known = profile.part_sources;
         known.extend(runner::part_sources());
-        let lost = unread_parts(&set, &known);
+        let lost = unread_parts(&set.modes, &known);
         set.notes.extend(lost.into_iter().map(|part| ImportNote {
             mode: None,
             refused: false,
@@ -1178,18 +1213,17 @@ impl TuningHost {
     }
 
     /// Works the modes out again from what was measured, so that what a new
-    /// version does better needs no new test. Nothing the fans follow now
-    /// changes until a mode is chosen.
+    /// version does better needs no new test, and a profile that cannot be
+    /// read costs none. Nothing the fans follow now changes until a mode is
+    /// chosen.
     fn refresh(&self) {
         let run = store::load_run(&store::run_path(&self.profile_path));
         let Some(measured) = run.merged() else {
             return;
         };
-        let Some(before) = self.profile() else {
-            return;
-        };
+        let before = self.profile();
         let profile = self.rebuild(&run, measured);
-        if profile == before {
+        if before.is_some_and(|before| before == profile) {
             return;
         }
         info!("The cooling modes were worked out again from the last measurements");
@@ -1323,7 +1357,7 @@ impl TuningHost {
 mod tests {
     use super::*;
     use lianli_shared::tuning::{
-        HeatSource, Quantity, SteadyPoint, TuningClientUpdate, TuningState, TuningStatus,
+        HeatSource, PlanLeg, Quantity, SteadyPoint, TuningClientUpdate, TuningState, TuningStatus,
     };
 
     fn host() -> (tempfile::TempDir, Arc<TuningHost>) {
@@ -1718,6 +1752,48 @@ mod tests {
         assert_eq!(fresh.modes, built.modes);
         assert!(fresh.part_sources.contains_key("MOS"));
         assert_eq!(store::load(&path), Some(fresh));
+    }
+
+    #[test]
+    fn modes_come_back_from_the_measurements_when_the_profile_cannot_be_read() {
+        let (directory, host) = host();
+        host.set_running_for_test(true);
+        host.inner.lock().part = TuningPart::FansCpu;
+        let record = record_of(&[fan_group("wireless:aa", 3)]);
+        let outcome = Outcome::Completed(Box::new(record));
+        host.finish(outcome, ended(TuningState::Finished), None);
+        let built = host.profile().unwrap();
+        assert!(!built.modes.is_empty());
+        let path = directory.path().join("cooling_profile.json");
+        std::fs::write(&path, "{\"written\": \"by a later version\"}").unwrap();
+
+        let again = TuningHost::new(Arc::default(), path.clone());
+        let back = again.profile().unwrap();
+        assert_eq!(back.modes, built.modes);
+        assert_eq!(back.part_dates, built.part_dates);
+        assert_eq!(store::load(&path), Some(back));
+
+        again.forget(None).unwrap();
+        assert!(TuningHost::new(Arc::default(), path).profile().is_none());
+    }
+
+    #[test]
+    fn sensors_are_looked_up_only_for_parts_a_mode_follows_that_are_not_known() {
+        let mut profile = apply::testkit::profile();
+        let found = || BTreeMap::from([("MOS".to_string(), SensorSource::CpuUsage)]);
+        let unasked = || -> BTreeMap<String, SensorSource> { panic!("nothing is missing") };
+        assert!(!find_missing_parts(&mut profile, unasked));
+
+        profile.modes[0].also = vec![vec![PlanLeg {
+            follows: LegSource::Part("MOS".into()),
+            points: vec![(60.0, 20.0), (90.0, 100.0)],
+        }]];
+        assert!(find_missing_parts(&mut profile, found));
+        assert_eq!(profile.part_sources, found());
+        assert!(!find_missing_parts(&mut profile, unasked));
+
+        profile.part_sources.clear();
+        assert!(!find_missing_parts(&mut profile, BTreeMap::new));
     }
 
     #[test]

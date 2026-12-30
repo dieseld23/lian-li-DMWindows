@@ -174,7 +174,7 @@ pub fn apply_mode(state: &SharedState, tx: EventSender, mode: CoolingMode) -> Ip
             UiMessage::new("daemon.tuning.runActive"),
         );
     }
-    let Some(profile) = host.profile() else {
+    let Some(profile) = host.profile_to_apply() else {
         return IpcResponse::error_ui(
             "Run a calibration first",
             UiMessage::new("daemon.tuning.noProfile"),
