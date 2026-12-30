@@ -56,23 +56,36 @@ pub fn save_description(profile_path: &Path, description: PcDescription) -> Resu
     crate::persistence::write_json(&description_path(profile_path), &description.tidied())
 }
 
-/// A missing, unreadable or older-schema file means no profile.
+/// A missing, unreadable or other-schema file means no profile. One that is
+/// there but cannot be used is kept under another name: a newer version may
+/// have written it, and the next save here would write over it.
 pub fn load(path: &Path) -> Option<CoolingProfile> {
     let text = std::fs::read_to_string(path).ok()?;
-    match serde_json::from_str::<CoolingProfile>(&text) {
-        Ok(profile) if profile.schema_version == PROFILE_SCHEMA_VERSION => Some(profile),
-        Ok(profile) => {
-            tracing::warn!(
-                "Ignoring cooling profile with schema version {}",
-                profile.schema_version
-            );
-            None
-        }
-        Err(error) => {
-            tracing::warn!("Ignoring unreadable cooling profile: {error}");
-            None
-        }
+    let why = match serde_json::from_str::<CoolingProfile>(&text) {
+        Ok(profile) if profile.schema_version == PROFILE_SCHEMA_VERSION => return Some(profile),
+        Ok(profile) => format!("schema version {}", profile.schema_version),
+        Err(error) => error.to_string(),
+    };
+    tracing::warn!("Setting a cooling profile aside that this version cannot use: {why}");
+    if let Err(error) = std::fs::rename(path, unusable_path(path)) {
+        tracing::warn!("It could not be set aside: {error}");
     }
+    None
+}
+
+const MOST_SET_ASIDE: u32 = 5;
+
+/// Where a file that cannot be used goes. One set aside earlier keeps its
+/// name, since it may be the one worth having; past a few, the last gives way.
+fn unusable_path(path: &Path) -> PathBuf {
+    let numbered = |number: u32| match number {
+        1 => path.with_extension("unreadable.json"),
+        later => path.with_extension(format!("unreadable.{later}.json")),
+    };
+    let mut names = (1..=MOST_SET_ASIDE).map(numbered);
+    names
+        .find(|name| !name.exists())
+        .unwrap_or_else(|| numbered(MOST_SET_ASIDE))
 }
 
 pub fn save(path: &Path, profile: &CoolingProfile) -> Result<()> {
@@ -463,7 +476,7 @@ pub fn load_run(path: &Path) -> StoredRun {
     serde_json::from_str(&text).unwrap_or_else(|error| {
         tracing::warn!("Setting unreadable cooling measurements aside: {error}");
         // The next test would write over hours of measuring.
-        if let Err(error) = std::fs::rename(path, path.with_extension("unreadable.json")) {
+        if let Err(error) = std::fs::rename(path, unusable_path(path)) {
             tracing::warn!("They could not be set aside: {error}");
         }
         StoredRun::default()
@@ -500,6 +513,28 @@ mod tests {
         old.schema_version = 0;
         std::fs::write(&path, serde_json::to_string(&old).unwrap()).unwrap();
         assert!(load(&path).is_none());
+    }
+
+    #[test]
+    fn a_profile_this_version_cannot_use_survives_the_next_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cooling_profile.json");
+        let mut newer = serde_json::to_value(profile()).unwrap();
+        newer["part_dates"] = serde_json::json!({ "a_part_of_a_later_version": 1 });
+        let written = serde_json::to_string(&newer).unwrap();
+        std::fs::write(&path, &written).unwrap();
+        let aside = unusable_path(&path);
+        assert!(load(&path).is_none());
+        save(&path, &profile()).unwrap();
+        save(&path, &profile()).unwrap();
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), written);
+        assert_eq!(load(&path), Some(profile()));
+
+        // One that turns up later does not take the first one's place.
+        std::fs::write(&path, "{ not json").unwrap();
+        assert!(load(&path).is_none());
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), written);
+        assert_ne!(unusable_path(&path), aside);
     }
 
     fn record(fans: &[(&str, u8)], gpu_phase_ran: bool) -> RunRecord {
