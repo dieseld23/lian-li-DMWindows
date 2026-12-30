@@ -144,7 +144,7 @@ The state of each feature on the test machine:
 | Sensors: CPU usage, memory, NVIDIA GPU, network and disk rates | Works |
 | CPU temperature on AMD Ryzen (through the PawnIO driver) | Works when the daemon runs as the service |
 | Temperature-driven fan curves | Work on the wireless fan groups |
-| A temperature sensor per fan group | Added in 1.4.1-Win. Not yet tested |
+| A temperature sensor per fan group | Added in 1.4.1-Win. Reported working on the test machine |
 | AIO pump on its own curve | Works on the HydroShift LCD AIO. Fixed speed and motherboard sync are not yet tested |
 | Cooling modes and fan calibration | Experimental. The Quick, Fans and CPU, Pump and normal Sound calibrations have run from start to finish on the test machine, and planned ones started there by themselves. Modes has run there with and without a microphone. Enhanced sound and Game have not yet run to the end. See [Cooling modes and fan calibration](#cooling-modes-and-fan-calibration) |
 | Motherboard temperatures | Work on the MSI MAG X870E Tomahawk WiFi. Other boards are read only after you turn on a setting; see [docs/windows-sensors.md](docs/windows-sensors.md) |
