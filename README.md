@@ -324,7 +324,10 @@ part a test.
 **New in 1.4.1-Win.4.** Findings say when another program was probably busy
 during a calibration, and the export for an AI shows the fan speeds the pump
 was really measured at. If you exported with an earlier version after a Pump
-calibration, export again before you ask an AI.
+calibration, export again before you ask an AI. The app also remembers the
+temperature at which the CPU holds itself, so a calibration in a cold room no
+longer sends every mode to full fan speed there, and it works the modes out
+again when its results file cannot be read.
 
 - **A mode is ordinary fan curves.** Choosing one writes curves named after
   the mode and the group, such as `Quiet: Rear Fans`, which you can inspect and
