@@ -95,8 +95,8 @@ pub struct PumpPoint {
     /// Percent of the pump's own speed range.
     pub percent: u8,
     pub rpm: Option<u16>,
-    /// Taken at idle with the fans at their minimum, not under CPU load
-    /// with the fans at full.
+    /// Taken at idle with the fans at their minimum, not under CPU load at
+    /// the fan speeds of the first loaded point.
     pub idle: bool,
     pub values: BTreeMap<Quantity, f32>,
     /// How far the CPU sat above the liquid as last read. Unlike either

@@ -735,11 +735,16 @@ fn pump_rows(record: &RunRecord) -> Vec<PumpRow> {
         .idle_min
         .as_ref()
         .map_or(Vec::new(), |point| point.speeds.clone());
+    // The pump is slowed at the fan speeds of the part's first loaded point.
+    let held_fans = record
+        .points
+        .first()
+        .map_or(Vec::new(), |point| point.speeds.clone());
     let slowed = |idle: bool| {
         let fans = if idle {
             idle_fans.clone()
         } else {
-            vec![100; record.groups.len()]
+            held_fans.clone()
         };
         record
             .pump_points
@@ -1769,6 +1774,45 @@ mod tests {
             assert!(!set.notes.iter().any(|note| note.refused));
             assert!(set.modes.iter().all(|plan| plan.pump.is_some()), "{file}");
         }
+    }
+
+    #[test]
+    fn a_slowed_pump_is_shown_with_the_fan_speeds_it_was_measured_at() {
+        let mut rig = Rig::new();
+        let mut part = hardware_run();
+        part.pump = Some(crate::conductor::PumpInfo {
+            device_id: "hid:0416:7398:1".into(),
+            min_rpm: 2200,
+            max_rpm: 3800,
+        });
+        part.points.truncate(1);
+        part.points[0].speeds = vec![60; part.groups.len()];
+        part.pump_points = vec![crate::profile::PumpPoint {
+            percent: 50,
+            rpm: Some(3000),
+            idle: false,
+            values: part.points[0].values.clone(),
+            gap: None,
+            power_w: part.points[0].power_w,
+            limit_reached: false,
+            low_confidence: false,
+        }];
+        rig.profile =
+            crate::profile::build_profile_with_parts(rig.record.clone(), Some(&part), None);
+        let threads = part.cpu_load_threads;
+        rig.pump_part = Some(part);
+        let files = rig.files();
+        let fans = "60 | ".repeat(rig.record.groups.len());
+        let row = format!("| CPU full, {threads} threads | {fans}50 | 3000 |");
+        assert!(files["INSTRUCTIONS.md"].contains(&row), "missing: {row}");
+
+        let summary: Value = serde_json::from_str(&files["summary.json"]).unwrap();
+        let points = summary["pump"]["points"].as_array().unwrap();
+        let slowed = points.iter().find(|point| point["pump_percent"] == 50);
+        assert_eq!(
+            slowed.unwrap()["speeds"],
+            json!(vec![60; rig.record.groups.len()])
+        );
     }
 
     #[test]
