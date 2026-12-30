@@ -543,7 +543,7 @@ onUnmounted(() => tuning.unwatch());
           <n-button round type="primary" :disabled="tuning.busy || !daemon.canWrite" @click="confirmRun">
             {{ t("tuning.card.run", { part: t(PART_NAME_KEYS[part]) }) }}
           </n-button>
-          <n-button round :disabled="tuning.busy || !daemon.canWrite" @click="panel = 'schedule'">{{ t("tuning.schedule.open") }}</n-button>
+          <n-button v-if="tuning.scheduleAvailable" round :disabled="tuning.busy || !daemon.canWrite" @click="panel = 'schedule'">{{ t("tuning.schedule.open") }}</n-button>
           <n-button round quaternary @click="panel = null">{{ t("common.cancel") }}</n-button>
         </div>
       </template>

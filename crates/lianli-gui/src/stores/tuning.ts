@@ -49,6 +49,7 @@ export const useTuningStore = defineStore("tuning", () => {
   const status = ref<TuningStatus | null>(null);
   const view = ref<CoolingProfileView | null>(null);
   const microphoneAvailable = ref(false);
+  const scheduleAvailable = ref(false);
   const microphones = ref<string[]>([]);
   /** The input the user chose, or null for the one Windows uses by default. */
   const microphone = ref<string | null>(storedMicrophone());
@@ -123,6 +124,7 @@ export const useTuningStore = defineStore("tuning", () => {
 
   async function scanMicrophones() {
     microphoneAvailable.value = await invoke<boolean>("tuning_microphone_available");
+    scheduleAvailable.value = await invoke<boolean>("tuning_schedule_available");
     microphones.value = await invoke<string[]>("tuning_microphones");
     if (microphone.value && !microphones.value.includes(microphone.value)) microphone.value = null;
   }
@@ -250,6 +252,7 @@ export const useTuningStore = defineStore("tuning", () => {
     status,
     view,
     microphoneAvailable,
+    scheduleAvailable,
     microphones,
     microphone,
     checkedMicrophone,

@@ -234,7 +234,8 @@ choose a mode afterwards.
 
 Under **Run a calibration**, **Calibrate while I'm away** plans Sound, Fans and CPU,
 Pump, Modes and Quick, in that order whatever order you pick them in. The Game part
-needs someone to start the game, so it is not offered.
+needs someone to start the game, so it is not offered. Planning works on Windows
+only for now: elsewhere the app cannot tell whether someone is using the PC.
 
 - They start as soon as you are away, or at a time you set. In both cases each
   calibration waits until nobody has used the mouse or keyboard for five minutes and

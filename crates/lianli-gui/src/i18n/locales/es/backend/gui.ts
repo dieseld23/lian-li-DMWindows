@@ -109,6 +109,8 @@ const messages: typeof en = {
   tuning: {
     daemonLost: "El daemon dejó de responder",
     nothingChosen: "No se eligió ninguna calibración",
+    planNeedsIdleDetection:
+      "Por ahora las calibraciones solo se pueden planificar en Windows: en otros sistemas la aplicación no puede saber si alguien está usando la PC",
     startFailed: "No se pudo iniciar la calibración: {error}",
     noRecordings: "No hay grabaciones en este equipo",
     recordingsNotDeleted: "No se pudieron eliminar las grabaciones: {error}",

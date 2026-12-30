@@ -529,6 +529,7 @@ pub fn run() {
             tuning_session::tuning_recordings,
             tuning_session::tuning_recordings_delete,
             tuning_session::tuning_look_closer,
+            tuning_schedule::tuning_schedule_available,
             tuning_schedule::tuning_schedule_set,
             tuning_schedule::tuning_schedule_clear,
             tuning_schedule::tuning_schedule_view,

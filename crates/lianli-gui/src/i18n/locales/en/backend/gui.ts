@@ -104,6 +104,8 @@ export default {
   tuning: {
     daemonLost: "The daemon stopped answering",
     nothingChosen: "No calibration was chosen",
+    planNeedsIdleDetection:
+      "Calibrations can only be planned on Windows for now: elsewhere the app cannot tell whether someone is using the PC",
     startFailed: "Calibration could not be started: {error}",
     noRecordings: "There are no recordings on this PC",
     recordingsNotDeleted: "The recordings could not be deleted: {error}",

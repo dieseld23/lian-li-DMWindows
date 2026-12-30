@@ -327,7 +327,7 @@ part a test.
   during a calibration, but your saved settings change only when you choose a mode.
 - **Calibration can run while you are away.** Plan every part except Game for a set
   time or for as soon as nobody is using the PC. The app has to stay open; in
-  the tray is enough.
+  the tray is enough. Windows only for now.
 - **Findings** list what the calibration showed, such as a fan that turns much
   slower than its neighbors or a speed above which more noise buys almost no
   cooling. A part's results can be deleted, and brought back until that part

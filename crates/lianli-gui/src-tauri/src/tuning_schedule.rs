@@ -236,7 +236,8 @@ impl Schedule {
             return Some(WaitsFor::Daemon);
         };
         let calibrating = status.state == TuningState::Running;
-        if seen.unused_s.is_some_and(|unused| unused < UNUSED_SECONDS) {
+        // Where the app cannot tell, someone may be there.
+        if seen.unused_s.is_none_or(|unused| unused < UNUSED_SECONDS) {
             return Some(WaitsFor::User);
         }
         let busy = seen.cpu_percent.is_some_and(|cpu| cpu > QUIET_CPU_PERCENT);
@@ -537,7 +538,18 @@ fn stop() {
 }
 
 #[tauri::command]
+pub fn tuning_schedule_available() -> bool {
+    unused_seconds().is_some()
+}
+
+#[tauri::command]
 pub fn tuning_schedule_set(plan: Plan) -> Result<(), CommandError> {
+    if !tuning_schedule_available() {
+        return Err(CommandError::ui(
+            "Calibrations can only be planned on Windows for now: elsewhere the app cannot tell whether someone is using the PC",
+            UiMessage::new("gui.tuning.planNeedsIdleDetection"),
+        ));
+    }
     let schedule = Schedule::new(plan, unix_now());
     if schedule.over() {
         return Err(CommandError::ui(
@@ -575,6 +587,11 @@ fn begin(schedule: Schedule) -> Result<(), CommandError> {
 pub fn restore(directory: PathBuf) {
     let path = FILE.get_or_init(|| directory.join(FILE_NAME));
     let Some(saved) = read(path) else { return };
+    if !tuning_schedule_available() {
+        // It could only wait out its twelve hours here.
+        let _ = std::fs::remove_file(path);
+        return;
+    }
     let schedule = Schedule::resume(saved, unix_now());
     if let Err(error) = begin(schedule) {
         tracing::warn!("The planned tests could not go on: {}", error.message);
@@ -675,6 +692,15 @@ mod tests {
             ..away(now)
         };
         assert_eq!(until_step(&mut schedule, from, user).0, Step::Nothing);
+        assert_eq!(schedule.waits_for, Some(WaitsFor::User));
+        let unknown = |now| Seen {
+            unused_s: None,
+            ..away(now)
+        };
+        assert_eq!(
+            until_step(&mut schedule, from + 50.0, unknown).0,
+            Step::Nothing
+        );
         assert_eq!(schedule.waits_for, Some(WaitsFor::User));
         let busy = |now| Seen {
             cpu_percent: Some(45.0),

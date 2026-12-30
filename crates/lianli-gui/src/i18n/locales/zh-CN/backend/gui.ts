@@ -101,6 +101,7 @@ const messages: typeof en = {
   tuning: {
     daemonLost: "守护进程停止响应",
     nothingChosen: "未选择任何校准",
+    planNeedsIdleDetection: "目前只能在 Windows 上安排校准：在其他系统上，应用无法判断是否有人在使用电脑",
     startFailed: "无法开始校准：{error}",
     noRecordings: "这台电脑上没有录音",
     recordingsNotDeleted: "无法删除录音：{error}",
