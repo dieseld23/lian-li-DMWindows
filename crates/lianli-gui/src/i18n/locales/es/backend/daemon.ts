@@ -333,6 +333,10 @@ const messages: typeof en = {
         "La CPU se quedó a la misma temperatura con cualquier velocidad de ventilador y este equipo no informa de nada más con lo que juzgar su refrigeración, así que los resultados de la CPU dicen poco",
       partLoadLimited:
         "Incluso con carga parcial, la CPU alcanzó {celsius} °C, donde se limita sola, así que no se pudo medir bien lo que hace cada grupo de ventiladores. Repite la calibración cuando la habitación esté más fría",
+      loadUnsteady:
+        "La misma carga de CPU consumió {low} W en un momento y {high} W en otro. Probablemente otro programa estuvo ocupado mientras tanto, así que estas cifras son menos fiables. Cierra los programas que trabajan en segundo plano y vuelve a ejecutar esta calibración",
+      loadHigher:
+        "La carga media de CPU consumió {high} W aquí y {low} W en otra calibración. Probablemente otro programa estuvo ocupado durante esta, así que sus cifras son menos fiables. Cierra los programas que trabajan en segundo plano y vuelve a ejecutar esta calibración",
       roomWarmed:
         "El equipo estuvo {celsius} °C más caliente al final de la calibración de la CPU que al principio con las mismas velocidades de ventilador, como ocurre cuando una habitación se calienta durante una calibración larga. Los resultados lo tienen en cuenta",
       roomCooled:

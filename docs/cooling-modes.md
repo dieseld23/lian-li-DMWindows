@@ -61,7 +61,8 @@ Steps 2 to 5 are optional.
 - **Keep the app running for the whole calibration.** You can minimize it. If the app
   closes, the daemon stops the calibration and restores your settings.
 - **Close heavy programs, and leave the PC alone.** The calibration measures an idle
-  baseline first.
+  baseline first. A program that keeps even one core busy in the background
+  shifts the figures.
 - **Room temperature** is optional, before and after each part. Nothing in the
   PC measures it.
 
@@ -372,7 +373,9 @@ gaming. An imported mode shows the AI's explanation instead.
 
 **Findings** list what the measurements showed, for example a fan that spins
 much slower than its neighbours, a group that makes no measurable difference,
-or a speed above which more noise buys almost no cooling.
+or a speed above which more noise buys almost no cooling. They also say when
+another program was probably busy during a calibration: the same CPU load then
+draws a different power, and the figures are less reliable.
 
 The predictions assume the room temperature of the day you ran the calibration. In a
 warmer room every mode runs a little faster.

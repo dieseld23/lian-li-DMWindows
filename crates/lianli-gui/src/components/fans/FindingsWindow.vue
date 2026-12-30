@@ -35,7 +35,7 @@ const SCENARIO_KEYS: Record<CoolingScenario, MessageKey> = {
   gaming: "tuning.scenario.gaming",
   gaming_busy_cpu: "tuning.scenario.gamingBusyCpu",
 };
-const CHECK_UP_FINDINGS = ["coolsWorse", "coolsTheSame", "hotSinceFullTest", "fanDead", "fansStopLow"];
+const CHECK_UP_FINDINGS = ["coolsWorse", "coolsTheSame", "hotSinceFullTest", "fanDead", "fansStopLow", "loadUnsteady", "loadHigher"];
 
 const tab = ref<Tab>("findings");
 const tabs = computed(() => [
@@ -193,10 +193,10 @@ function findingText(finding: CoolingFinding) {
             </n-button>
           </div>
           <ModeChecks v-if="section.part === 'modes'" :profile="profile" />
-          <ul v-else-if="section.findings.length" class="list">
+          <ul v-if="section.findings.length" class="list">
             <li v-for="(finding, index) in section.findings" :key="index">{{ findingText(finding) }}</li>
           </ul>
-          <p v-else class="muted">{{ t("tuning.findings.nothing") }}</p>
+          <p v-else-if="section.part !== 'modes'" class="muted">{{ t("tuning.findings.nothing") }}</p>
         </section>
         <p v-if="!sections.length" class="muted">{{ t("tuning.findings.nothing") }}</p>
         <template v-if="imported?.advice.length">

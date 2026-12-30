@@ -502,6 +502,38 @@ fn figure(value: Option<f32>) -> String {
     value.map_or("-".into(), |value| format!("{value:.1}"))
 }
 
+fn part_name(part: TuningPart) -> &'static str {
+    match part {
+        TuningPart::Game => "Game part",
+        TuningPart::Pump => "Pump part",
+        TuningPart::Sound | TuningPart::SoundCheck => "Sound part",
+        TuningPart::Quick => "Quick calibration",
+        TuningPart::Modes => "Modes part",
+        TuningPart::Whole | TuningPart::FansCpu => "Fans and CPU part",
+    }
+}
+
+/// The parts another program probably disturbed, by what the CPU drew.
+fn disturbances(profile: &CoolingProfile) -> Vec<String> {
+    let findings = profile.findings.iter();
+    findings
+        .filter_map(|finding| {
+            let what = match finding.code.as_str() {
+                "loadUnsteady" => "the same CPU load drew",
+                "loadHigher" => "medium CPU load drew more than in another part,",
+                _ => return None,
+            };
+            let watts = |name: &str| finding.ui.params.get(name);
+            Some(format!(
+                "Another program was probably busy during the {}: {what} {} W against {} W. Compare its watts and temperatures with other rows only with care.",
+                part_name(finding.part?),
+                watts("high")?,
+                watts("low")?,
+            ))
+        })
+        .collect()
+}
+
 fn tables(input: &ExportInput<'_>, labels: &[String]) -> String {
     let (record, profile) = (input.record, input.profile);
     let mut out = String::new();
@@ -511,17 +543,10 @@ fn tables(input: &ExportInput<'_>, labels: &[String]) -> String {
         out.push_str("Not given.\n");
     }
     for (part, room) in input.rooms {
-        let part = match part {
-            TuningPart::Game => "Game part",
-            TuningPart::Pump => "Pump part",
-            TuningPart::Sound | TuningPart::SoundCheck => "Sound part",
-            TuningPart::Quick => "Quick calibration",
-            TuningPart::Modes => "Modes part",
-            TuningPart::Whole | TuningPart::FansCpu => "Fans and CPU part",
-        };
         let _ = writeln!(
             out,
-            "- {part}: {} °C at the start, {} °C at the end",
+            "- {}: {} °C at the start, {} °C at the end",
+            part_name(*part),
             figure(room.start_c),
             figure(room.end_c)
         );
@@ -636,6 +661,7 @@ fn tables(input: &ExportInput<'_>, labels: &[String]) -> String {
     if record.fans_together {
         notes.push("This was a quick calibration: the groups only changed speed together, each load point ran for a minute and a half, and what one group does by itself is not known. The app shares the effect evenly between them.".into());
     }
+    notes.extend(disturbances(profile));
     if !notes.is_empty() {
         out.push_str("\n### Things that happened during the test\n\n");
         for note in notes {
@@ -1812,6 +1838,26 @@ mod tests {
         assert_eq!(
             slowed.unwrap()["speeds"],
             json!(vec![60; rig.record.groups.len()])
+        );
+    }
+
+    #[test]
+    fn a_part_that_another_program_disturbed_is_named_for_the_ai() {
+        let mut rig = Rig::new();
+        assert!(!rig.files()["INSTRUCTIONS.md"].contains("Another program was probably busy"));
+        let ui = lianli_shared::ui_message::UiMessage::new("daemon.tuning.finding.loadUnsteady");
+        rig.profile
+            .findings
+            .push(lianli_shared::tuning::CoolingFinding {
+                code: "loadUnsteady".into(),
+                message: String::new(),
+                ui: ui.param("low", 127).param("high", 137),
+                device_id: None,
+                part: Some(TuningPart::Pump),
+            });
+        let text = &rig.files()["INSTRUCTIONS.md"];
+        assert!(
+            text.contains("busy during the Pump part: the same CPU load drew 137 W against 127 W.")
         );
     }
 

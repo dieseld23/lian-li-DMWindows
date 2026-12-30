@@ -311,6 +311,10 @@ export default {
         "The CPU stayed at one temperature at every fan speed and this PC reports nothing else to judge its cooling by, so the CPU results say little",
       partLoadLimited:
         "Even at part load the CPU reached {celsius} °C, where it holds itself back, so what each fan group does could not be measured well. Run the calibration again when the room is cooler",
+      loadUnsteady:
+        "The same CPU load drew {low} W at one time and {high} W at another. Another program was probably busy meanwhile, so these figures are less reliable. Close programs that work in the background and run this calibration again",
+      loadHigher:
+        "Medium CPU load drew {high} W here and {low} W in another calibration. Another program was probably busy during this one, so its figures are less reliable. Close programs that work in the background and run this calibration again",
       roomWarmed:
         "The PC ran {celsius} °C warmer at the end of the CPU calibration than at its start at the same fan speeds, as a room warms during a long calibration. The results allow for it",
       roomCooled:

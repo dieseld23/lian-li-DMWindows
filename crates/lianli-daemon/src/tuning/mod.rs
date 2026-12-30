@@ -26,6 +26,7 @@ use lianli_tuning::conductor::{
     airflow_pair, Available, CardInfo, ClientInput, Conductor, GameSeed, GroupInfo, Outcome,
     PreflightError, PumpInfo,
 };
+use lianli_tuning::disturbed::{self, LoadedParts};
 use lianli_tuning::export::{self, ExportFile, ExportInput};
 use lianli_tuning::import::{withdrawn, Checker, ImportRefusal};
 use lianli_tuning::mode_check::{self, ModesRun};
@@ -1166,6 +1167,13 @@ impl TuningHost {
         self.carry_over(&measured, pump, &mut profile);
         let tried = run.modes.as_ref();
         profile.checks = tried.map_or_else(Vec::new, |tried| mode_check::checks(tried, &profile));
+        let loaded = LoadedParts {
+            fans_cpu: run.fans_cpu.as_ref(),
+            pump,
+            modes: tried,
+        };
+        let told = disturbed::disturbed(loaded, profile.cpu_limit);
+        profile.findings.extend(told);
         profile
     }
 
@@ -1314,7 +1322,9 @@ impl TuningHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lianli_shared::tuning::{TuningClientUpdate, TuningState, TuningStatus};
+    use lianli_shared::tuning::{
+        HeatSource, Quantity, SteadyPoint, TuningClientUpdate, TuningState, TuningStatus,
+    };
 
     fn host() -> (tempfile::TempDir, Arc<TuningHost>) {
         let directory = tempfile::tempdir().unwrap();
@@ -1821,6 +1831,41 @@ mod tests {
         assert_eq!(kept.map(|record| record.created_unix), Some(77));
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "t_s");
         assert!(host.deleted().is_empty());
+    }
+
+    #[test]
+    fn a_part_that_another_program_disturbed_says_so_until_it_is_run_again() {
+        let (_directory, host) = host();
+        let finish = |watts: [f32; 2]| {
+            host.set_running_for_test(true);
+            host.inner.lock().part = TuningPart::FansCpu;
+            let mut record = record_of(&[fan_group("wireless:aa", 3)]);
+            record.points = [(100u8, 70.0), (60, 72.0)]
+                .into_iter()
+                .zip(watts)
+                .map(|((percent, cpu), watts)| SteadyPoint {
+                    source: Some(HeatSource::Cpu),
+                    speeds: vec![percent],
+                    values: BTreeMap::from([(Quantity::Cpu, cpu)]),
+                    limit_reached: false,
+                    low_confidence: false,
+                    power_w: Some(watts),
+                    blocked: false,
+                    extras: BTreeMap::new(),
+                    at_s: None,
+                    load_threads: None,
+                })
+                .collect();
+            let outcome = Outcome::Completed(Box::new(record));
+            host.finish(outcome, ended(TuningState::Finished), None);
+            let findings = host.profile().unwrap().findings.into_iter();
+            findings
+                .filter(|finding| finding.code == "loadUnsteady")
+                .map(|finding| finding.part)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(finish([127.0, 137.0]), [Some(TuningPart::FansCpu)]);
+        assert!(finish([136.0, 137.0]).is_empty());
     }
 
     #[test]
