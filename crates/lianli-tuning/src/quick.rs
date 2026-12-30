@@ -185,6 +185,7 @@ impl QuickRun {
             },
             aio_header_fans: available.aio_header_fans,
             fans_together: true,
+            known_cpu_limit: None,
             ..RunRecord::empty()
         };
         Ok(Self {

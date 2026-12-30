@@ -1,11 +1,12 @@
 use anyhow::Result;
 use lianli_shared::pc_description::PcDescription;
 use lianli_shared::tuning::{
-    CoolingProfile, HeatSource, RoomMoment, RoomReadings, SteadyPoint, TuningPart,
+    CoolingProfile, HeatSource, Quantity, RoomMoment, RoomReadings, SteadyPoint, TuningPart,
     PROFILE_SCHEMA_VERSION,
 };
+use lianli_tuning::limits::CPU_LIMIT_BAND;
 use lianli_tuning::mode_check::TriedModes;
-use lianli_tuning::profile::{merge_game, same_fans, GroupRecord, RunRecord};
+use lianli_tuning::profile::{merge_game, own_cpu_limit, same_fans, GroupRecord, RunRecord};
 use lianli_tuning::quick::{check_up, take_stops, QuickRecord};
 use lianli_tuning::sound::SoundRecord;
 use lianli_tuning::sound_map::merge_sound;
@@ -117,6 +118,10 @@ pub struct StoredRun {
     /// Read before a part that has not finished yet.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub coming_rooms: BTreeMap<TuningPart, RoomReadings>,
+    /// Where the CPU was last seen to hold itself. In a cool room it may not
+    /// get there, and the next calibration then shows no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_limit: Option<f32>,
 }
 
 impl StoredRun {
@@ -125,6 +130,7 @@ impl StoredRun {
     /// measured nothing, such as a skipped game, leaves an earlier one
     /// standing. Returns whether the part was taken.
     pub fn keep(&mut self, part: TuningPart, record: RunRecord) -> bool {
+        self.remember_limit();
         let gaming = |point: &SteadyPoint| point.source == Some(HeatSource::Gpu);
         let nothing_new = match part {
             TuningPart::Game => self.game.is_some() && !record.points.iter().any(gaming),
@@ -173,6 +179,7 @@ impl StoredRun {
     /// Lets go of what one part measured. The game and pump parts stay when
     /// the fans part goes, unused until the same fans are tested again.
     pub fn forget(&mut self, part: TuningPart) {
+        self.remember_limit();
         self.rooms.remove(&part);
         self.coming_rooms.remove(&part);
         match part {
@@ -187,6 +194,37 @@ impl StoredRun {
             TuningPart::Modes => self.modes = None,
             TuningPart::SoundCheck => {}
         }
+    }
+
+    /// Takes down the limit the stored runs show, before one of them goes.
+    fn remember_limit(&mut self) {
+        let quick = self.quick.as_ref().map(|quick| &quick.heat);
+        let shown = [self.fans_cpu.as_ref(), quick];
+        let shown = shown.into_iter().flatten().find_map(own_cpu_limit);
+        self.cpu_limit = shown.or_else(|| self.known_limit());
+    }
+
+    /// The remembered limit, unless the CPU has been hotter since.
+    fn known_limit(&self) -> Option<f32> {
+        let quick = self.quick.as_ref().map(|quick| &quick.heat);
+        let records = [
+            self.fans_cpu.as_ref(),
+            self.game.as_ref(),
+            self.pump.as_ref(),
+            quick,
+        ];
+        let measured = records.into_iter().flatten().flat_map(|record| {
+            let points = record.points.iter().map(|point| &point.values);
+            let extras = record.extra_points.iter().map(|extra| &extra.point.values);
+            let pump = record.pump_points.iter().map(|point| &point.values);
+            points.chain(extras).chain(pump)
+        });
+        let measured = measured.filter_map(|values| values.get(&Quantity::Cpu).copied());
+        let tried = self.modes.iter().flat_map(|modes| &modes.steps);
+        let hottest = measured.chain(tried.map(|step| step.cpu_c));
+        let hottest = hottest.fold(f32::MIN, f32::max);
+        self.cpu_limit
+            .filter(|limit| hottest <= limit + CPU_LIMIT_BAND)
     }
 
     pub fn has(&self, part: TuningPart) -> bool {
@@ -276,6 +314,7 @@ impl StoredRun {
     /// What an earlier one saw a fan fail to do, or heard, outlives one that
     /// saw it work or had no microphone.
     pub fn keep_quick(&mut self, mut record: QuickRecord) {
+        self.remember_limit();
         let before = self
             .quick
             .take()
@@ -458,6 +497,7 @@ impl StoredRun {
         if let Some(sound) = self.heard() {
             merge_sound(&mut record, sound);
         }
+        record.known_cpu_limit = self.known_limit();
         Some(record)
     }
 }
@@ -726,6 +766,82 @@ mod tests {
         assert_eq!(kept.heat.groups[0].sweep[0].rpm, [0]);
         assert_eq!(kept.heat.groups[0].stalled_at, Some(11));
         assert!(kept.sound.is_some());
+    }
+
+    /// Full load with the fans at full speed and slowed, as degrees and watts.
+    fn loaded(points: [(f32, f32); 2]) -> RunRecord {
+        let mut record = lianli_tuning::profile::RunRecord::empty();
+        record.baseline = BTreeMap::from([(Quantity::Cpu, 45.0)]);
+        record.idle_power = BTreeMap::from([(HeatSource::Cpu, 28.0)]);
+        record.points = [100u8, 30]
+            .into_iter()
+            .zip(points)
+            .map(|(percent, (cpu, watts))| SteadyPoint {
+                source: Some(HeatSource::Cpu),
+                speeds: vec![percent; 3],
+                values: BTreeMap::from([(Quantity::Cpu, cpu)]),
+                limit_reached: false,
+                low_confidence: false,
+                power_w: Some(watts),
+                blocked: false,
+                extras: BTreeMap::new(),
+                at_s: None,
+                load_threads: None,
+            })
+            .collect();
+        record
+    }
+
+    fn limit_of(run: &StoredRun) -> Option<f32> {
+        lianli_tuning::profile::build_profile(run.merged().unwrap()).cpu_limit
+    }
+
+    const WARM_ROOM: [(f32, f32); 2] = [(84.9, 134.1), (85.25, 119.9)];
+    const COLD_ROOM: [(f32, f32); 2] = [(77.1, 127.4), (83.3, 128.5)];
+
+    #[test]
+    fn a_limit_the_cpu_once_showed_outlives_a_calibration_that_stays_below_it() {
+        let mut run = StoredRun::default();
+        run.keep(TuningPart::FansCpu, loaded(COLD_ROOM));
+        assert_eq!(limit_of(&run), None);
+        run.keep(TuningPart::FansCpu, loaded(WARM_ROOM));
+        assert_eq!(limit_of(&run), Some(85.25));
+        for _ in 0..2 {
+            run.keep(TuningPart::FansCpu, loaded(COLD_ROOM));
+            assert_eq!(limit_of(&run), Some(85.25));
+        }
+        run.forget(TuningPart::FansCpu);
+        run.keep(TuningPart::FansCpu, loaded(COLD_ROOM));
+        assert_eq!(limit_of(&run), Some(85.25));
+
+        let text = serde_json::to_string(&run).unwrap();
+        assert_eq!(limit_of(&serde_json::from_str(&text).unwrap()), Some(85.25));
+    }
+
+    #[test]
+    fn a_cpu_seen_hotter_than_its_old_limit_no_longer_has_it() {
+        let mut run = StoredRun::default();
+        run.keep(TuningPart::FansCpu, loaded(WARM_ROOM));
+        run.keep(TuningPart::FansCpu, loaded([(80.0, 134.0), (88.0, 134.5)]));
+        assert_eq!(limit_of(&run), None);
+
+        run.keep(TuningPart::FansCpu, loaded(COLD_ROOM));
+        assert_eq!(limit_of(&run), None);
+
+        run.keep(TuningPart::FansCpu, loaded(WARM_ROOM));
+        run.keep(TuningPart::FansCpu, loaded(COLD_ROOM));
+        assert_eq!(limit_of(&run), Some(85.25));
+        run.keep(TuningPart::Pump, loaded([(80.0, 134.0), (87.0, 134.5)]));
+        assert_eq!(limit_of(&run), None);
+    }
+
+    #[test]
+    fn a_limit_found_anew_takes_the_place_of_the_old_one() {
+        let mut run = StoredRun::default();
+        run.keep(TuningPart::FansCpu, loaded(WARM_ROOM));
+        run.keep(TuningPart::FansCpu, loaded([(74.8, 110.0), (75.0, 98.0)]));
+        run.keep(TuningPart::FansCpu, loaded([(66.0, 108.0), (72.0, 109.0)]));
+        assert_eq!(limit_of(&run), Some(75.0));
     }
 
     #[test]

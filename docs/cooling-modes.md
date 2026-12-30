@@ -113,6 +113,8 @@ temperature it takes about two and a half hours.
    liquid temperature each group in turn runs fast while the others are slow.
    A CPU that holds itself at a temperature limit answers with power, and this
    way each group's share of it shows clearly.
+   In a cool room the CPU may not get that hot. The limit an earlier calibration
+   showed then still counts, unless the CPU has been hotter since.
 5. Medium and light CPU load, which is what a PC spends its day at. Each ends
    with the speeds it began with, because the air going into a PC can change
    by a few degrees meanwhile and would otherwise pass for the fans' doing. The

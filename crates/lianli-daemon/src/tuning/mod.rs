@@ -680,6 +680,9 @@ impl TuningHost {
                 deleted.copy_part(&run, *part);
                 run.forget(*part);
             }
+            if part.is_none() {
+                run.cpu_limit = None;
+            }
             if !gone.is_empty() {
                 store::save_run(&deleted_path, &deleted).map_err(not_saved)?;
             }

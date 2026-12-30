@@ -952,6 +952,7 @@ impl Conductor {
             drives: Vec::new(),
             sounds: Vec::new(),
             fans_together: false,
+            known_cpu_limit: None,
         };
         Ok(Self {
             run_id,

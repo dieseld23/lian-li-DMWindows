@@ -150,6 +150,10 @@ pub struct RunRecord {
     /// by itself is not known.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fans_together: bool,
+    /// Where the CPU held itself in an earlier run, for one that never got
+    /// that hot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_cpu_limit: Option<f32>,
 }
 
 /// What the microphone heard at one moment of the run, as numbers only.
@@ -233,6 +237,7 @@ impl RunRecord {
             drives: Vec::new(),
             sounds: Vec::new(),
             fans_together: false,
+            known_cpu_limit: None,
         }
     }
 }
@@ -940,6 +945,15 @@ fn pump_model(pump: &PumpProfile) -> PumpModel {
 /// the CPU plainly shed power there: at the watts of the first point it
 /// would have run that many degrees hotter, and it did not.
 pub(crate) fn cpu_limit(record: &RunRecord, side: Option<TempSensor>) -> Option<f32> {
+    shown_limit(record, side).or(record.known_cpu_limit)
+}
+
+/// The limit this run shows by itself.
+pub fn own_cpu_limit(record: &RunRecord) -> Option<f32> {
+    shown_limit(record, cpu_side(record))
+}
+
+fn shown_limit(record: &RunRecord, side: Option<TempSensor>) -> Option<f32> {
     let idle = *record.baseline.get(&Quantity::Cpu)?;
     let liquid = side == Some(TempSensor::Liquid);
     // (CPU temperature, cooling, degrees avoided by shedding power)
@@ -1780,6 +1794,7 @@ pub(crate) mod testkit {
             drives: Vec::new(),
             sounds: Vec::new(),
             fans_together: false,
+            known_cpu_limit: None,
         }
     }
 
@@ -1880,6 +1895,7 @@ pub(crate) mod testkit {
             drives: Vec::new(),
             sounds: Vec::new(),
             fans_together: false,
+            known_cpu_limit: None,
         }
     }
 }
