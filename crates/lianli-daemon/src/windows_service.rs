@@ -5,7 +5,7 @@ use crate::Launch;
 use anyhow::{Context, Result};
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use windows_service::service::{
@@ -20,7 +20,12 @@ pub(crate) const SERVICE_NAME: &str = "LianLIDMDaemon";
 
 const NOT_STARTED_BY_SERVICE_MANAGER: i32 = 1063;
 const STOP_WAIT_HINT: Duration = Duration::from_secs(30);
+const LOG_NAME: &str = "daemon.log";
+const PREVIOUS_LOG_NAME: &str = "daemon.previous.log";
 const LOG_LIMIT_BYTES: u64 = 8 * 1024 * 1024;
+const LOG_START_BYTES: u64 = 1024 * 1024;
+const LOG_LATEST_BYTES: u64 = 3 * 1024 * 1024;
+const LOG_GAP_NOTE: &[u8] = b"Earlier messages were dropped here to keep the log small\n";
 
 static LAUNCH: Mutex<Option<(Launch, String)>> = Mutex::new(None);
 static STATUS: OnceLock<ServiceStatusHandle> = OnceLock::new();
@@ -55,8 +60,12 @@ fn report(state: ServiceState, exit_code: u32, wait_hint: Duration) {
     let Some(handle) = STATUS.get() else {
         return;
     };
+    // Windows waits for a service that takes the notice before shutdown, and
+    // gives one that takes only the shutdown itself a few seconds.
     let controls_accepted = if state == ServiceState::Running {
-        ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN
+        ServiceControlAccept::STOP
+            | ServiceControlAccept::PRESHUTDOWN
+            | ServiceControlAccept::SHUTDOWN
     } else {
         ServiceControlAccept::empty()
     };
@@ -73,7 +82,7 @@ fn report(state: ServiceState, exit_code: u32, wait_hint: Duration) {
 
 fn control(event: ServiceControl) -> ServiceControlHandlerResult {
     match event {
-        ServiceControl::Stop | ServiceControl::Shutdown => {
+        ServiceControl::Stop | ServiceControl::Preshutdown | ServiceControl::Shutdown => {
             report(ServiceState::StopPending, 0, STOP_WAIT_HINT);
             let _ = crate::service::request_shutdown();
             ServiceControlHandlerResult::NoError
@@ -104,8 +113,8 @@ fn serve() -> Result<()> {
     let (launch, log_level) = take_launch().context("Daemon launch settings are missing")?;
     let state = lianli_shared::windows_security::secure_state_directory()
         .context("Preparing the protected daemon state directory")?;
-    let log = open_log(&state.join("logs")).context("Opening the daemon log")?;
-    let _ = LOG_PATH.set(state.join("logs").join("daemon.log"));
+    let log = open_log(&state.join("logs"));
+    let _ = LOG_PATH.set(state.join("logs").join(LOG_NAME));
     tracing_subscriber::fmt()
         .with_env_filter(crate::log_filter(&log_level))
         .with_ansi(false)
@@ -122,45 +131,89 @@ pub(crate) fn log_path() -> Option<&'static std::path::Path> {
     LOG_PATH.get().map(std::path::PathBuf::as_path)
 }
 
-/// Keeps the log of this start and of the one before it.
-fn open_log(directory: &std::path::Path) -> std::io::Result<BoundedLog> {
-    std::fs::create_dir_all(directory)?;
-    let current = directory.join("daemon.log");
-    if current.exists() {
-        std::fs::rename(&current, directory.join("daemon.previous.log"))?;
+/// Keeps the log of this start and of the one before it. The service runs
+/// without a log where none can be opened: another program may hold the file,
+/// and the fans and pumps need the daemon more than its log.
+fn open_log(directory: &std::path::Path) -> BoundedLog {
+    let current = directory.join(LOG_NAME);
+    let _ = std::fs::create_dir_all(directory);
+    let _ = std::fs::rename(&current, directory.join(PREVIOUS_LOG_NAME));
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(current);
+    BoundedLog {
+        file: file.ok(),
+        written: 0,
+        limit: LOG_LIMIT_BYTES,
+        kept_start: LOG_START_BYTES,
+        kept_latest: LOG_LATEST_BYTES,
     }
-    Ok(BoundedLog {
-        file: File::create(current)?,
-        remaining: LOG_LIMIT_BYTES,
-        limited: false,
-    })
 }
 
-/// Drops output past the limit so a long-running service cannot fill the disk.
+/// Holds the log to a size, so a long-running service cannot fill the disk.
+/// At the limit the middle goes: the start says which devices were found, and
+/// the latest lines say what went wrong.
 struct BoundedLog {
-    file: File,
-    remaining: u64,
-    limited: bool,
+    file: Option<File>,
+    written: u64,
+    limit: u64,
+    kept_start: u64,
+    kept_latest: u64,
+}
+
+impl BoundedLog {
+    /// What the file holds afterwards, and how much of that is its start.
+    fn drop_the_middle(
+        file: &mut File,
+        kept_start: u64,
+        kept_latest: u64,
+    ) -> std::io::Result<(u64, u64)> {
+        let length = file.seek(SeekFrom::End(0))?;
+        let mut start = vec![0; kept_start.min(length) as usize];
+        file.seek(SeekFrom::Start(0))?;
+        file.read_exact(&mut start)?;
+        let whole_lines = start.iter().rposition(|byte| *byte == b'\n');
+        start.truncate(whole_lines.map_or(0, |end| end + 1));
+        let mut latest = vec![0; kept_latest.min(length - start.len() as u64) as usize];
+        file.seek(SeekFrom::End(-(latest.len() as i64)))?;
+        file.read_exact(&mut latest)?;
+        let first_line = latest.iter().position(|byte| *byte == b'\n');
+        file.set_len(0)?;
+        file.seek(SeekFrom::Start(0))?;
+        file.write_all(&start)?;
+        file.write_all(LOG_GAP_NOTE)?;
+        file.write_all(&latest[first_line.map_or(0, |end| end + 1)..])?;
+        Ok((file.stream_position()?, start.len() as u64))
+    }
 }
 
 impl Write for BoundedLog {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        if self.limited {
+        let Some(file) = &mut self.file else {
             return Ok(bytes.len());
+        };
+        let mut kept = Ok((self.written, self.kept_start));
+        if self.written + bytes.len() as u64 > self.limit {
+            kept = Self::drop_the_middle(file, self.kept_start, self.kept_latest);
         }
-        if self.remaining >= bytes.len() as u64 {
-            self.file.write_all(bytes)?;
-            self.remaining -= bytes.len() as u64;
-        } else {
-            self.file
-                .write_all(b"Log limit reached; later messages are not recorded\n")?;
-            self.limited = true;
+        match kept.and_then(|kept| file.write_all(bytes).map(|()| kept)) {
+            // The start is cut at a line once and stays that long, so an
+            // earlier gap note is never taken for part of it.
+            Ok((written, start)) => {
+                self.written = written + bytes.len() as u64;
+                self.kept_start = start;
+            }
+            // A log that can no longer be written is given up, not the daemon.
+            Err(_) => self.file = None,
         }
         Ok(bytes.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        self.file.flush()
+        self.file.as_mut().map_or(Ok(()), File::flush)
     }
 }
 
@@ -169,23 +222,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_log_keeps_the_previous_start_and_stops_growing_at_its_limit() {
+    fn the_log_keeps_the_previous_start_and_at_its_limit_the_start_and_the_latest() {
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join("logs");
-        open_log(&directory).unwrap().write_all(b"first\n").unwrap();
-        let mut log = open_log(&directory).unwrap();
+        open_log(&directory).write_all(b"first\n").unwrap();
+        let mut log = open_log(&directory);
         assert_eq!(
             std::fs::read(directory.join("daemon.previous.log")).unwrap(),
             b"first\n"
         );
-        log.remaining = 8;
-        log.write_all(b"12345678").unwrap();
-        log.write_all(b"overflow").unwrap();
-        log.write_all(b"more").unwrap();
+        let gap = String::from_utf8(LOG_GAP_NOTE.to_vec()).unwrap();
+        (log.limit, log.kept_start, log.kept_latest) = (gap.len() as u64 + 60, 20, 16);
+        log.write_all(b"devices found\n").unwrap();
+        for line in 1..=40 {
+            log.write_all(format!("line {line:02}\n").as_bytes())
+                .unwrap();
+            let size = std::fs::metadata(directory.join("daemon.log"))
+                .unwrap()
+                .len();
+            assert!(size <= log.limit, "{size} bytes after line {line}");
+        }
         let text = std::fs::read_to_string(directory.join("daemon.log")).unwrap();
-        assert_eq!(
-            text,
-            "12345678Log limit reached; later messages are not recorded\n"
-        );
+        assert!(text.starts_with(&format!("devices found\n{gap}")), "{text}");
+        assert!(text.ends_with("line 39\nline 40\n"), "{text}");
+        assert_eq!(text.matches(&gap).count(), 1, "{text}");
+    }
+
+    #[test]
+    fn a_log_that_cannot_be_opened_does_not_stop_the_service() {
+        let root = tempfile::tempdir().unwrap();
+        let taken = root.path().join("logs");
+        std::fs::write(&taken, b"not a folder").unwrap();
+        let mut log = open_log(&taken);
+        log.write_all(b"lost\n").unwrap();
+        log.flush().unwrap();
+        assert_eq!(std::fs::read(&taken).unwrap(), b"not a folder");
     }
 }
