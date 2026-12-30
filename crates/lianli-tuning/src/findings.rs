@@ -2,6 +2,7 @@ use crate::curves::group_effect;
 use crate::limits::{
     soft_limit, COOLS_WORSE_PERCENT, CPU_LIMIT_BAND, PUMP_NOTHING_MEASURABLE, RAMP_LOUD_DB,
 };
+use crate::loudness::{slowest_worth_running, unheard_up_to};
 use crate::optimize::{predict_at, predict_with_pump, Plant};
 use crate::profile::{MicRejection, PhaseNote, RunRecord, DRIFT_CORRECTABLE};
 use crate::sound_map::quiet_ramp;
@@ -16,7 +17,6 @@ use lianli_shared::ui_message::UiMessage;
 const EFFECT_THRESHOLD: f32 = 1.0;
 const LITTLE_GAIN_DEGREES: f32 = 0.5;
 const LITTLE_GAIN_FROM_PERCENT: u8 = 45;
-const INAUDIBLE_DB: f32 = 1.0;
 const LOW_CONFIDENCE_DEGREES: f32 = 2.0;
 const ROOM_DRIFT_WORTH_SAYING: f32 = 1.0;
 const PART_LOAD_WORTH_SAYING: f32 = 0.15;
@@ -802,23 +802,18 @@ pub fn findings(
             ));
         }
 
-        let audible_from = profile.floor_power * (10f32.powf(INAUDIBLE_DB / 10.0) - 1.0);
-        let inaudible = group
-            .steps
-            .iter()
-            .filter(|step| step.pwm_percent > group.min_percent && step.excess_power < audible_from)
-            .map(|step| step.pwm_percent)
-            .max();
-        if let Some(percent) = inaudible {
+        if let Some(percent) = unheard_up_to(group, profile.floor_power) {
+            let slowest = slowest_worth_running(group, profile.floor_power);
             list.push(finding(
                 "inaudibleBelow",
                 format!(
-                    "{} is quieter than the room up to {percent}%; running it slower gains nothing",
+                    "{} is quieter than the room up to {percent}%, so the modes keep it at {slowest}% or faster",
                     group.name
                 ),
                 key("inaudibleBelow")
                     .param("group", &group.name)
-                    .param("percent", percent),
+                    .param("percent", percent)
+                    .param("slowest", slowest),
                 Some(group),
             ));
         }

@@ -251,6 +251,7 @@ const messages: typeof en = {
       pointRange: "{group} tiene un punto fuera de 0 a 110 °C o de 0 a 100 %",
       fallingCurve: "{group} reduce la velocidad al calentarse, a {celsius} °C",
       raisedToMinimum: "{group} se subió al {percent} %, lo más lento a lo que sus ventiladores giran con fiabilidad",
+      raisedToUnheard: "{group} se subió al {percent} %; por debajo de eso no hace menos ruido",
       extendedToFull: "Se hizo que {group} llegue al 100 % a los {celsius} °C",
       raisedToProtection: "{group} se subió donde giraba despacio estando caliente",
       raisedToMeasured: "{group} se subió donde era más lento que todo lo que probó la calibración",
@@ -321,7 +322,7 @@ const messages: typeof en = {
         "{group} no cambió ninguna temperatura en más de 1 °C, así que todos los modos lo mantienen lento",
       humBand: "{group} zumba entre {low} y {high} rpm; los modos saltan ese intervalo",
       inaudibleBelow:
-        "{group} suena menos que la habitación hasta el {percent} %; hacerlo girar más lento no aporta nada",
+        "{group} suena menos que la habitación hasta el {percent} %, así que los modos lo mantienen al {slowest} % o más",
       littleGainAbove: "Hacer girar {group} a más del {percent} % baja las temperaturas menos de medio grado",
       limitReached:
         "La {sensor} alcanzó {celsius} °C durante la calibración, así que ningún modo hace girar los ventiladores tan lento a plena carga",

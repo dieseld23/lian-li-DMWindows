@@ -232,6 +232,7 @@ export default {
       pointRange: "{group} has a point outside 0 to 110 °C or 0 to 100%",
       fallingCurve: "{group} slows down as it gets hotter, at {celsius} °C",
       raisedToMinimum: "{group} was raised to {percent}%, the slowest its fans run reliably",
+      raisedToUnheard: "{group} was raised to {percent}%; it is no quieter below that",
       extendedToFull: "{group} was made to reach 100% by {celsius} °C",
       raisedToProtection: "{group} was raised where it ran slowly while hot",
       raisedToMeasured: "{group} was raised where it was slower than anything the calibration tried",
@@ -299,7 +300,7 @@ export default {
       fansStopLow: "The fans of {group} stop at {percent}% and slower, so every mode keeps them at {min}% or faster",
       ineffectiveGroup: "{group} changed no temperature by more than 1 °C, so every mode keeps it slow",
       humBand: "{group} hums between {low} and {high} rpm; the modes step across that range",
-      inaudibleBelow: "{group} is quieter than the room up to {percent}%; running it slower gains nothing",
+      inaudibleBelow: "{group} is quieter than the room up to {percent}%, so the modes keep it at {slowest}% or faster",
       littleGainAbove: "Running {group} faster than {percent}% lowers temperatures by under half a degree",
       limitReached:
         "The {sensor} reached {celsius} °C during the calibration, so no mode runs the fans that slowly under full load",

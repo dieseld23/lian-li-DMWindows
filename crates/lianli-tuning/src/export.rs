@@ -3,7 +3,7 @@
 
 use crate::curves::{bare_curve, cpu_coolers, full_speed_at, pump_protected, response_for};
 use crate::limits::{board_ceiling, protection_floor, APART_PERCENT, PROTECT_WITHIN_SECONDS};
-use crate::loudness::{power_to_db, total_db_over_floor};
+use crate::loudness::{power_to_db, slowest_worth_running, total_db_over_floor};
 use crate::profile::{ExtraKind, PhaseNote, RunRecord, SoundSample};
 use crate::spectrum::BAND_CENTRES_HZ;
 use crate::sweep::interpolate;
@@ -365,7 +365,7 @@ fn rules(input: &ExportInput<'_>, labels: &[String]) -> String {
         let _ = writeln!(
             out,
             "- {label} never runs below {}%, not even at idle.",
-            group.min_percent
+            slowest_worth_running(group, profile.floor_power)
         );
     }
     for sensor in profile.sources.keys() {

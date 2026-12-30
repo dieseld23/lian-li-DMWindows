@@ -4,6 +4,7 @@ use crate::limits::{
     LIMIT_PLATEAU_ABOVE, LOST_POWER_DEGREES_PER_PERCENT, PUMP_GRID_PERCENT, PUMP_HOLD_DEGREES,
     PUMP_NOTHING_MEASURABLE, RESPONSE_GUARD_ABOVE_LIMIT,
 };
+use crate::loudness::{slowest_worth_running, unheard_up_to};
 use crate::optimize::{
     best_measured, best_speeds_within, heat, predict, predict_at, predict_with_pump, scenarios,
     Plant, SourceModel,
@@ -302,6 +303,16 @@ pub fn build_mode(
     mode: CoolingMode,
     gpu_phase_ran: bool,
 ) -> ModePlan {
+    let slowest: Vec<u8> = plant
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(index, model)| {
+            groups.get(index).map_or(model.min_percent, |profile| {
+                slowest_worth_running(profile, plant.floor_power)
+            })
+        })
+        .collect();
     let settings: Vec<GroupSetting> = (0..plant.groups.len())
         .map(|group| {
             let Some(weight) = weight(mode) else {
@@ -309,15 +320,23 @@ pub fn build_mode(
             };
             let Some(sensor) = driving_sensor(plant, group) else {
                 return if gpu_phase_ran {
-                    guard_ramp(plant, group)
+                    guard_ramp(plant, slowest[group])
                 } else {
                     GroupSetting::Untouched
                 };
             };
             let lead = lead_degrees(mode);
-            let points = curve_points(plant, group, sensor, weight, most_lost_power(mode), lead);
-            if points.is_empty() {
+            let mut points =
+                curve_points(plant, group, sensor, weight, most_lost_power(mode), lead);
+            let min = slowest[group];
+            let unheard = groups
+                .get(group)
+                .and_then(|profile| unheard_up_to(profile, plant.floor_power));
+            let Some(idle) = points.first_mut() else {
                 return GroupSetting::Untouched;
+            };
+            if unheard.is_some_and(|unheard| idle.1 <= f32::from(unheard)) {
+                idle.1 = f32::from(min);
             }
             let hum: Vec<(u8, u8)> = groups
                 .get(group)
@@ -335,7 +354,6 @@ pub fn build_mode(
                 }
                 _ => shape_curve(points, ceiling(sensor), &hum),
             };
-            let min = groups.get(group).map_or(0, |profile| profile.min_percent);
             let early = if sensor == TempSensor::Cpu { lead } else { 0.0 };
             let points = protected_early(&points, sensor, min, early);
             GroupSetting::Curve { sensor, points }
@@ -622,10 +640,10 @@ fn pump_setting(plant: &Plant, mode: CoolingMode) -> Option<GroupSetting> {
 
 // A group that cools nothing measurable runs slow, and still joins in when
 // the sensor with the least headroom nears its ceiling.
-fn guard_ramp(plant: &Plant, group: usize) -> GroupSetting {
+fn guard_ramp(plant: &Plant, slowest: u8) -> GroupSetting {
     let heaviest = scenarios(plant).pop();
     let full = vec![100u8; plant.groups.len()];
-    let slowest = f32::from(plant.groups[group].min_percent);
+    let slowest = f32::from(slowest);
     // A CPU holding itself at its limit says nothing about what these fans
     // could help with, so another sensor is preferred to it.
     let limited_cpu = plant
@@ -665,7 +683,9 @@ mod tests {
     use super::*;
     use crate::optimize::testkit::plant;
     use crate::profile::testkit::group_profiles;
-    use lianli_shared::tuning::{BurstSample, CoolingMode, GroupSetting, TempSensor};
+    use lianli_shared::tuning::{
+        BurstSample, CoolingMode, GroupSetting, LoudnessSource, TempSensor,
+    };
 
     fn monotone(points: &[(f32, f32)]) {
         for pair in points.windows(2) {
@@ -1012,6 +1032,32 @@ mod tests {
         };
         assert_eq!(points.first().unwrap().1, 20.0);
         assert_eq!(points.last().unwrap().1, 100.0);
+    }
+
+    #[test]
+    fn no_mode_runs_a_group_slower_than_it_can_turn_unheard_less_the_margin() {
+        let plant = plant();
+        let mut groups = group_profiles();
+        for group in &mut groups {
+            group.loudness = LoudnessSource::Measured;
+            for step in &mut group.steps {
+                step.excess_power = if step.pwm_percent <= 45 {
+                    0.0
+                } else {
+                    plant.floor_power * 10.0
+                };
+            }
+        }
+        for mode in CoolingMode::BUILT {
+            for setting in build_mode(&plant, &groups, mode, true).groups {
+                let GroupSetting::Curve { points, .. } = setting else {
+                    continue;
+                };
+                assert_eq!(points[0].1, 40.0, "{mode:?}: {points:?}");
+                assert!(points.windows(2).all(|pair| pair[1].1 >= pair[0].1));
+                assert_eq!(points.last().unwrap().1, 100.0);
+            }
+        }
     }
 
     #[test]

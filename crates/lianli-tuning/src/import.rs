@@ -7,6 +7,7 @@ use crate::limits::{
     protection_floor, response_start, HEAT_MID_PERCENT, PROTECT_WITHIN_SECONDS,
     RESPONSE_GUARD_ABOVE_LIMIT,
 };
+use crate::loudness::slowest_worth_running;
 use crate::parts::{add_part_legs, part_full_at};
 use crate::profile::{least_speeds, RunRecord};
 use crate::replay::{judge, prompt_enough};
@@ -569,17 +570,29 @@ impl Checker<'_> {
         let group_params =
             |name: &'static str, value: String| vec![("group", label.to_string()), (name, value)];
 
-        let min = self.profile.groups[index].min_percent;
+        let group = &self.profile.groups[index];
+        let min = slowest_worth_running(group, self.profile.floor_power);
         if points.iter().any(|point| point.1 < f32::from(min)) {
             for point in &mut points {
                 point.1 = point.1.max(f32::from(min));
             }
+            let (key, english) = if min > group.min_percent {
+                (
+                    "raisedToUnheard",
+                    format!("{label} was raised to {min}%; it is no quieter below that"),
+                )
+            } else {
+                (
+                    "raisedToMinimum",
+                    format!("{label} was raised to {min}%, the slowest its fans run reliably"),
+                )
+            };
             notes.with(
                 Some(mode),
                 false,
-                "raisedToMinimum",
+                key,
                 &group_params("percent", min.to_string()),
-                format!("{label} was raised to {min}%, the slowest its fans run reliably"),
+                english,
             );
         }
 
@@ -1043,6 +1056,26 @@ mod tests {
         let set = rear(&rig, &curve("[[30,0],[55,0],[70,45],[80,65],[90,100]]"));
         assert!(points(&set, 0).iter().all(|point| point.1 >= min));
         assert!(keys(&set).contains(&"raisedToMinimum"));
+    }
+
+    #[test]
+    fn a_speed_slower_than_the_fans_turn_unheard_is_raised() {
+        let mut rig = Rig::new();
+        let floor_power = rig.profile.floor_power;
+        let group = &mut rig.profile.groups[0];
+        group.loudness = lianli_shared::tuning::LoudnessSource::Measured;
+        for step in &mut group.steps {
+            step.excess_power = if step.pwm_percent <= 45 {
+                0.0
+            } else {
+                floor_power * 10.0
+            };
+        }
+        let set = rear(&rig, &curve("[[30,20],[55,30],[70,45],[80,65],[90,100]]"));
+        assert_eq!(points(&set, 0)[0].1, 40.0);
+        assert!(points(&set, 0).iter().all(|point| point.1 >= 40.0));
+        assert!(keys(&set).contains(&"raisedToUnheard"));
+        assert!(!keys(&set).contains(&"raisedToMinimum"));
     }
 
     #[test]
