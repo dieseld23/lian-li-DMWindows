@@ -472,6 +472,11 @@ mod tests {
         assert_eq!(fs::read(path.join("personal.txt")).unwrap(), b"preserve");
         assert!(path.join(RECEIPT_NAME).exists());
         fs::remove_file(path.join("personal.txt")).unwrap();
+        // Changes this close together can get the same time from the file system.
+        File::open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
         assert!(remove_catalog_directory(
             root.path(),
             &review.directory,

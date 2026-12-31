@@ -633,7 +633,14 @@ mod tests {
             .unwrap()
             .unwrap()
             .path();
-        fs::write(file, b"modified").unwrap();
+        fs::write(&file, b"modified").unwrap();
+        // Changes this close together can get the same time from the file system.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
         assert!(validated.publish(root.path(), id, &control).is_err());
         assert!(!stage.exists());
         assert!(!root.path().join("media/imports").join(id).exists());
