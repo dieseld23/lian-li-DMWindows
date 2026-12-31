@@ -28,8 +28,10 @@ the fans turn reliably is the only limit.
 
 To choose a group's slowest speed yourself, set **Slowest speed** for it under
 **Describe your PC**. Every mode then uses that instead, an AI's answer too, and
-a later calibration keeps it. Fans that need more to turn still get it. Choose the
-mode again afterwards: nothing changes for the fans before that.
+a later calibration keeps it. Fans that need more to turn still get it. A speed
+at which the group hums is used as you set it, and a group that a mode leaves as
+it is keeps the speed you gave it on the **Fans** page. Choose the mode again
+afterwards: nothing changes for the fans before that.
 
 Choosing a mode writes ordinary fan curves named after the mode and the group,
 such as `Quiet: Rear Fans`, and points the calibrated groups at them. Curves from an
@@ -325,8 +327,8 @@ An answer is never trusted. Whatever it says:
 - Every curve reaches 100% by the temperature at which the app's own curves
   do.
 - No group runs below the slowest speed at which its fans turned reliably, nor
-  below the limit for fans a microphone did not hear, which is the same as in
-  the app's own modes.
+  below the slowest speed you set for it. Where you set none, the limit for fans
+  a microphone did not hear counts, as in the app's own modes.
 - A curve that follows the CPU runs its fans at 40% or more from 70 °C and at
   60% or more from 80 °C. One that follows the graphics card runs at 50% from
   75 °C and 100% from 83 °C.

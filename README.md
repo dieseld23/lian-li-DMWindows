@@ -329,6 +329,12 @@ temperature at which the CPU holds itself, so a calibration in a cold room no
 longer sends every mode to full fan speed there, and it works the modes out
 again when its results file cannot be read.
 
+**New in 1.4.1-Win.5.** Where a microphone heard nothing from a fan group up to
+some speed, no mode runs that group more than 5 points slower than that, because
+slower fans would cool less and be no quieter. You can also set a group's slowest
+speed yourself, under **Describe your PC**. Both take effect when you choose a
+mode again after the update.
+
 - **A mode is ordinary fan curves.** Choosing one writes curves named after
   the mode and the group, such as `Quiet: Rear Fans`, which you can inspect and
   edit. A curve you made yourself is never replaced. The fans change speed
