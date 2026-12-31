@@ -20,6 +20,12 @@ loads. The app then offers modes on the **Fans** page:
 The app works out its own modes from fixed rules. For better ones, export the
 measurements, give them to an AI, and import its answer.
 
+If a microphone heard nothing from a fan group up to some speed, no mode runs
+that group more than 5 points slower than that speed: 35% where nothing was
+heard at 40%. Slower fans would cool less and be no quieter. Only to stay clear
+of a hum may a mode go slower. Without a microphone, the slowest speed at which
+the fans turn reliably is the only limit.
+
 Choosing a mode writes ordinary fan curves named after the mode and the group,
 such as `Quiet: Rear Fans`, and points the calibrated groups at them. Curves from an
 AI's answer end in `(AI)`. A curve you made yourself is never replaced or
@@ -313,7 +319,9 @@ An answer is never trusted. Whatever it says:
 
 - Every curve reaches 100% by the temperature at which the app's own curves
   do.
-- No group runs below the slowest speed at which its fans turned reliably.
+- No group runs below the slowest speed at which its fans turned reliably, nor
+  below the limit for fans a microphone did not hear, which is the same as in
+  the app's own modes.
 - A curve that follows the CPU runs its fans at 40% or more from 70 °C and at
   60% or more from 80 °C. One that follows the graphics card runs at 50% from
   75 °C and 100% from 83 °C.
