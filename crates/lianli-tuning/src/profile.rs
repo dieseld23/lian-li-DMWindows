@@ -4,7 +4,10 @@ use crate::limits::{
     protection_floor, AMPLIFIED_DB, APART_PERCENT, CPU_LIMIT_BAND, CPU_LIMIT_COOLING_SPREAD,
     EXPONENT, HEAT_MID_PERCENT, PUMP_COST_NOISE, WHINE_LEVEL_DB, WHINE_TONE_DB,
 };
-use crate::loudness::{db_to_power, estimated_power, excess_powers, hum_steps, ASSUMED_ROOM_FLOOR};
+use crate::loudness::{
+    db_to_power, estimated_power, excess_powers, hum_steps, slowest_worth_running,
+    ASSUMED_ROOM_FLOOR,
+};
 use crate::optimize::{GroupModel, Plant, PumpModel, SourceModel};
 use crate::parts::{add_part_legs, parts_helped};
 use crate::sound::{Playback, SoundRecord};
@@ -1483,12 +1486,15 @@ pub fn playbacks(profile: &CoolingProfile) -> Vec<Playback> {
     found
 }
 
-/// Each group with the slowest speed its fans run at.
+/// Each group with the slowest speed a mode gives it.
 pub(crate) fn least_speeds(profile: &CoolingProfile) -> Vec<(String, u8)> {
     profile
         .groups
         .iter()
-        .map(|group| (group.device_id.clone(), group.min_percent))
+        .map(|group| {
+            let slowest = slowest_worth_running(group, profile.floor_power);
+            (group.device_id.clone(), slowest)
+        })
         .collect()
 }
 

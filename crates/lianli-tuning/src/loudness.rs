@@ -1,6 +1,6 @@
 use crate::limits::{HUM_DB, MIC_USABLE_DB};
 use crate::sweep::beside;
-use lianli_shared::tuning::{GroupProfile, LoudnessSource};
+use lianli_shared::tuning::GroupProfile;
 use std::f32::consts::PI;
 
 const HIGH_PASS_HZ: [f32; 4] = [20.6, 20.6, 107.7, 737.9];
@@ -12,35 +12,38 @@ const UNHEARD_DB: f32 = 1.0;
 /// for a room quieter than it was during the test.
 const UNHEARD_MARGIN_PERCENT: u8 = 5;
 
-/// The fastest speed of a group that adds no sound to the room.
+/// The fastest speed of a group that adds no sound to the room. Only a
+/// microphone can tell, so a speed it did not measure says nothing.
 pub fn unheard_up_to(group: &GroupProfile, floor_power: f32) -> Option<u8> {
     let heard_from = floor_power * (10f32.powf(UNHEARD_DB / 10.0) - 1.0);
     group
         .steps
         .iter()
-        .filter(|step| step.pwm_percent > group.min_percent && step.excess_power < heard_from)
+        .filter(|step| {
+            step.measured && step.pwm_percent > group.min_percent && step.excess_power < heard_from
+        })
         .map(|step| step.pwm_percent)
         .max()
 }
 
 /// The slowest speed worth giving a group: below it the fans cool less and
-/// are no quieter. Only a microphone can tell, so without one it is the
-/// group's own minimum.
+/// are no quieter. It stays clear of a hum, upwards only while that is
+/// unheard too. Without a microphone it is the group's own minimum.
 pub fn slowest_worth_running(group: &GroupProfile, floor_power: f32) -> u8 {
-    let unheard = match group.loudness {
-        LoudnessSource::Measured => unheard_up_to(group, floor_power),
-        LoudnessSource::Estimated => None,
-    };
-    let Some(unheard) = unheard else {
+    let Some(unheard) = unheard_up_to(group, floor_power) else {
         return group.min_percent;
     };
     let slowest = unheard.saturating_sub(UNHEARD_MARGIN_PERCENT);
-    group
+    let hum = group
         .hum_bands
         .iter()
-        .find(|band| slowest > band.low_percent && slowest < band.high_percent)
-        .map_or(slowest, |band| band.low_percent)
-        .max(group.min_percent)
+        .find(|band| slowest > band.low_percent && slowest < band.high_percent);
+    let clear = match hum {
+        Some(band) if band.high_percent <= unheard => band.high_percent,
+        Some(band) => band.low_percent,
+        None => slowest,
+    };
+    clear.max(group.min_percent)
 }
 
 /// One first-order section from the bilinear transform, pre-warped at its corner.
@@ -200,7 +203,7 @@ pub fn total_db_over_floor(floor_power: f32, excess: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lianli_shared::tuning::{HumBand, SweepStep};
+    use lianli_shared::tuning::{HumBand, LoudnessSource, SweepStep};
 
     fn sine_level(frequency: f32) -> f32 {
         let rate = 48_000u32;
@@ -294,7 +297,7 @@ mod tests {
         assert!((spread - 8.0).abs() < 1e-6);
     }
 
-    fn heard_group(unheard: &[u8], source: LoudnessSource) -> GroupProfile {
+    fn heard_group(unheard: &[u8], loudness: LoudnessSource) -> GroupProfile {
         let steps = [11u8, 20, 30, 40, 50, 60]
             .into_iter()
             .map(|pwm_percent| SweepStep {
@@ -305,7 +308,7 @@ mod tests {
                 } else {
                     5.0
                 },
-                measured: true,
+                measured: loudness == LoudnessSource::Measured,
             })
             .collect();
         GroupProfile {
@@ -316,7 +319,7 @@ mod tests {
             stalls_at: None,
             steps,
             hum_bands: Vec::new(),
-            loudness: source,
+            loudness,
         }
     }
 
@@ -337,20 +340,33 @@ mod tests {
     #[test]
     fn fans_nobody_listened_to_keep_their_own_minimum() {
         let estimated = heard_group(&[20, 30, 40], LoudnessSource::Estimated);
+        assert_eq!(unheard_up_to(&estimated, 10.0), None);
         assert_eq!(slowest_worth_running(&estimated, 10.0), 11);
         let all_heard = heard_group(&[], LoudnessSource::Measured);
         assert_eq!(slowest_worth_running(&all_heard, 10.0), 11);
     }
 
     #[test]
+    fn a_speed_the_microphone_missed_does_not_count_as_unheard() {
+        let mut group = heard_group(&[20, 30, 40], LoudnessSource::Measured);
+        group.steps[3].measured = false;
+        assert_eq!(unheard_up_to(&group, 10.0), Some(30));
+        assert_eq!(slowest_worth_running(&group, 10.0), 25);
+    }
+
+    #[test]
     fn a_slowest_speed_never_lands_in_a_hum() {
         let mut group = heard_group(&[40], LoudnessSource::Measured);
-        group.hum_bands = vec![HumBand {
-            low_percent: 32,
-            high_percent: 38,
-            low_rpm: 640,
-            high_rpm: 760,
-        }];
-        assert_eq!(slowest_worth_running(&group, 10.0), 32);
+        let mut beside_a_hum = |low_percent: u8, high_percent: u8| {
+            group.hum_bands = vec![HumBand {
+                low_percent,
+                high_percent,
+                low_rpm: u16::from(low_percent) * 20,
+                high_rpm: u16::from(high_percent) * 20,
+            }];
+            slowest_worth_running(&group, 10.0)
+        };
+        assert_eq!(beside_a_hum(32, 38), 38);
+        assert_eq!(beside_a_hum(32, 50), 32);
     }
 }

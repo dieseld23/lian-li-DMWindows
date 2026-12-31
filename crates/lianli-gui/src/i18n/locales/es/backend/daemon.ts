@@ -322,6 +322,8 @@ const messages: typeof en = {
         "{group} no cambió ninguna temperatura en más de 1 °C, así que todos los modos lo mantienen lento",
       humBand: "{group} zumba entre {low} y {high} rpm; los modos saltan ese intervalo",
       inaudibleBelow:
+        "{group} suena menos que la habitación hasta el {percent} %; hacerlo girar más lento no aporta nada",
+      inaudibleKept:
         "{group} suena menos que la habitación hasta el {percent} %, así que los modos lo mantienen al {slowest} % o más",
       littleGainAbove: "Hacer girar {group} a más del {percent} % baja las temperaturas menos de medio grado",
       limitReached:

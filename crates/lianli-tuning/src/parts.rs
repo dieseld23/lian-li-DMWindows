@@ -233,8 +233,10 @@ pub fn add_part_legs(plan: &mut ModePlan, helps: &[PartHelp], groups: &[(String,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::profile::testkit::record;
+    use crate::profile::build_profile;
+    use crate::profile::testkit::{record, PERCENTS};
     use lianli_shared::fan::interpolate_curve;
+    use lianli_shared::tuning::GroupSetting;
 
     /// A run in which each part is `base` at full speed and gains the given
     /// degrees when a group runs at 30%.
@@ -303,6 +305,26 @@ mod tests {
             ]
         );
         assert!((helps[0].degrees - 4.0).abs() < 0.3, "{helps:?}");
+    }
+
+    #[test]
+    fn a_group_that_only_cools_a_part_is_kept_at_its_unheard_speed_too() {
+        let mut record = run(&[("Chipset A", 38.0, [0.0, 0.5, 3.0])]);
+        record.gpu_phase_ran = false;
+        record.floor_db = Some(-50.0);
+        record.groups[2].levels_db = PERCENTS
+            .iter()
+            .map(|percent| Some(if *percent <= 45 { -50.0 } else { -40.0 }))
+            .collect();
+        let profile = build_profile(record);
+        let built = |plan: &&ModePlan| plan.mode != CoolingMode::Full;
+        for plan in profile.modes.iter().filter(built) {
+            let GroupSetting::Curve { points, .. } = &plan.groups[2] else {
+                panic!("{:?}", plan.groups[2]);
+            };
+            let leg = &plan.also[2][0].points;
+            assert_eq!((points[0].1, leg[0].1), (40.0, 40.0), "{:?}", plan.mode);
+        }
     }
 
     #[test]

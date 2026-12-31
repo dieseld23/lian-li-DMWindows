@@ -139,10 +139,13 @@ pub fn app_guess(profile: &CoolingProfile, labels: &[String]) -> CoolingAnswer {
                 }
                 // Nothing was measured that this group answers to, so all it
                 // is given is protection.
-                GroupSetting::Untouched => match bare_curve(profile, group.min_percent) {
-                    GroupSetting::Curve { sensor, points } => (sensor, points),
-                    _ => continue,
-                },
+                GroupSetting::Untouched => {
+                    let slowest = slowest_worth_running(group, profile.floor_power);
+                    match bare_curve(profile, slowest) {
+                        GroupSetting::Curve { sensor, points } => (sensor, points),
+                        _ => continue,
+                    }
+                }
             };
             let own = plan.group_responses.get(index).copied().flatten();
             let response = own
@@ -1718,6 +1721,33 @@ mod tests {
             ANSWER_FORMAT,
         ] {
             assert!(text.contains(wanted), "missing: {wanted}");
+        }
+    }
+
+    #[test]
+    fn the_apps_guess_keeps_to_the_slowest_speeds_the_rules_state() {
+        let mut rig = Rig::new();
+        // The rear fans cool nothing here, so no mode sets them.
+        rig.record.points[1] = SteadyPoint {
+            speeds: rig.record.points[1].speeds.clone(),
+            ..rig.record.points[0].clone()
+        };
+        rig.record.floor_db = Some(-60.0);
+        rig.record.groups[0].levels_db = (0..9)
+            .map(|step| Some(if step <= 3 { -60.0 } else { -40.0 }))
+            .collect();
+        rig.profile = build_profile(rig.record.clone());
+        assert_eq!(rig.profile.modes[0].groups[0], GroupSetting::Untouched);
+        let files = rig.files();
+        assert!(files["INSTRUCTIONS.md"].contains("Rear never runs below 40%"));
+        let guess: CoolingAnswer = serde_json::from_str(&files["answer_app.json"]).unwrap();
+        for (name, mode) in guess.modes {
+            let mode: AnswerMode = serde_json::from_value(mode).unwrap();
+            let points = &mode.groups["Rear"].legs[0].points;
+            assert!(
+                points.iter().all(|point| point.1 >= 40.0),
+                "{name}: {points:?}"
+            );
         }
     }
 

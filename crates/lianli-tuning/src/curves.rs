@@ -1041,6 +1041,7 @@ mod tests {
         for group in &mut groups {
             group.loudness = LoudnessSource::Measured;
             for step in &mut group.steps {
+                step.measured = true;
                 step.excess_power = if step.pwm_percent <= 45 {
                     0.0
                 } else {
@@ -1058,6 +1059,37 @@ mod tests {
                 assert_eq!(points.last().unwrap().1, 100.0);
             }
         }
+    }
+
+    #[test]
+    fn only_what_a_microphone_heard_changes_the_idle_speed() {
+        let mut plant = plant();
+        let mut groups = group_profiles();
+        for (model, profile) in plant.groups.iter_mut().zip(&mut groups) {
+            for (_, excess) in model.excess.iter_mut().filter(|step| step.0 <= 35.0) {
+                *excess = 0.0;
+            }
+            for step in &mut profile.steps {
+                if step.pwm_percent <= 35 {
+                    step.excess_power = 0.0;
+                }
+            }
+        }
+        let idle = |groups: &[GroupProfile]| {
+            let plan = build_mode(&plant, groups, CoolingMode::Quiet, true);
+            match &plan.groups[0] {
+                GroupSetting::Curve { points, .. } => points[0].1,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(idle(&groups), 35.0);
+        for group in &mut groups {
+            group.loudness = LoudnessSource::Measured;
+            for step in &mut group.steps {
+                step.measured = true;
+            }
+        }
+        assert_eq!(idle(&groups), 30.0);
     }
 
     #[test]

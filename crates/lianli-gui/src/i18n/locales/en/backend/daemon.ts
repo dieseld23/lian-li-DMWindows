@@ -300,7 +300,8 @@ export default {
       fansStopLow: "The fans of {group} stop at {percent}% and slower, so every mode keeps them at {min}% or faster",
       ineffectiveGroup: "{group} changed no temperature by more than 1 °C, so every mode keeps it slow",
       humBand: "{group} hums between {low} and {high} rpm; the modes step across that range",
-      inaudibleBelow: "{group} is quieter than the room up to {percent}%, so the modes keep it at {slowest}% or faster",
+      inaudibleBelow: "{group} is quieter than the room up to {percent}%; running it slower gains nothing",
+      inaudibleKept: "{group} is quieter than the room up to {percent}%, so the modes keep it at {slowest}% or faster",
       littleGainAbove: "Running {group} faster than {percent}% lowers temperatures by under half a degree",
       limitReached:
         "The {sensor} reached {celsius} °C during the calibration, so no mode runs the fans that slowly under full load",

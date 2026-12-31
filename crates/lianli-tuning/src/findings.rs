@@ -9,8 +9,8 @@ use crate::sound_map::quiet_ramp;
 use crate::sweep::slow_fans;
 use crate::thermal::feature;
 use lianli_shared::tuning::{
-    CoolingFinding, CoolingProfile, GroupProfile, HeatSource, PartSound, Quantity, TempSensor,
-    TuningPart,
+    CoolingFinding, CoolingProfile, GroupProfile, GroupSetting, HeatSource, ModePlan, PartSound,
+    Quantity, TempSensor, TuningPart,
 };
 use lianli_shared::ui_message::UiMessage;
 
@@ -58,7 +58,7 @@ fn part_of(code: &str, record: &RunRecord, heard: bool) -> TuningPart {
             TuningPart::Quick
         }
         "gpuLoadUnsteady" | "ineffectiveGroup" => TuningPart::Game,
-        "humBand" | "inaudibleBelow" if heard => TuningPart::Sound,
+        "humBand" | "inaudibleBelow" | "inaudibleKept" if heard => TuningPart::Sound,
         _ if code.starts_with("sound") => TuningPart::Sound,
         _ if code.starts_with("pump") => TuningPart::Pump,
         _ => fans,
@@ -803,19 +803,36 @@ pub fn findings(
         }
 
         if let Some(percent) = unheard_up_to(group, profile.floor_power) {
-            let slowest = slowest_worth_running(group, profile.floor_power);
-            list.push(finding(
-                "inaudibleBelow",
-                format!(
-                    "{} is quieter than the room up to {percent}%, so the modes keep it at {slowest}% or faster",
-                    group.name
-                ),
-                key("inaudibleBelow")
-                    .param("group", &group.name)
-                    .param("percent", percent)
-                    .param("slowest", slowest),
-                Some(group),
-            ));
+            let sets = |plan: &ModePlan| {
+                matches!(plan.groups.get(index), Some(GroupSetting::Curve { .. }))
+            };
+            list.push(if profile.modes.iter().any(sets) {
+                let slowest = slowest_worth_running(group, profile.floor_power);
+                finding(
+                    "inaudibleKept",
+                    format!(
+                        "{} is quieter than the room up to {percent}%, so the modes keep it at {slowest}% or faster",
+                        group.name
+                    ),
+                    key("inaudibleKept")
+                        .param("group", &group.name)
+                        .param("percent", percent)
+                        .param("slowest", slowest),
+                    Some(group),
+                )
+            } else {
+                finding(
+                    "inaudibleBelow",
+                    format!(
+                        "{} is quieter than the room up to {percent}%; running it slower gains nothing",
+                        group.name
+                    ),
+                    key("inaudibleBelow")
+                        .param("group", &group.name)
+                        .param("percent", percent),
+                    Some(group),
+                )
+            });
         }
 
         if !any_fit {
@@ -878,7 +895,7 @@ pub fn findings(
 
 #[cfg(test)]
 mod tests {
-    use crate::profile::testkit::record;
+    use crate::profile::testkit::{record, PERCENTS};
     use crate::profile::{build_profile, BoardLimit, MicRejection, PhaseNote, RunRecord};
     use lianli_shared::tuning::{CoolingFinding, CoolingProfile, HeatSource, Quantity, TempSensor};
 
@@ -1025,6 +1042,35 @@ mod tests {
             stop.ui.params["min"],
             profile.groups[0].min_percent.to_string()
         );
+    }
+
+    #[test]
+    fn only_a_group_the_modes_set_is_said_to_be_kept_at_a_speed() {
+        let mut record = record();
+        record.floor_db = Some(-50.0);
+        record.groups[2].levels_db = PERCENTS
+            .iter()
+            .map(|percent| Some(if *percent <= 45 { -50.0 } else { -40.0 }))
+            .collect();
+        let unheard = |record: &RunRecord| {
+            let profile = build_profile(record.clone());
+            let mut found = profile.findings.into_iter().filter(|finding| {
+                finding.code.starts_with("inaudible")
+                    && finding.device_id.as_deref() == Some("wireless:02")
+            });
+            let only = found.next().unwrap();
+            assert!(found.next().is_none());
+            only
+        };
+        let kept = unheard(&record);
+        assert_eq!(kept.code, "inaudibleKept");
+        assert_eq!(kept.ui.params["percent"], "45");
+        assert_eq!(kept.ui.params["slowest"], "40");
+
+        record.gpu_phase_ran = false;
+        let left_alone = unheard(&record);
+        assert_eq!(left_alone.code, "inaudibleBelow");
+        assert!(!left_alone.ui.params.contains_key("slowest"));
     }
 
     #[test]

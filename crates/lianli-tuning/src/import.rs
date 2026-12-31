@@ -312,7 +312,8 @@ impl Checker<'_> {
     /// A board or drive's curve, which must have the fans at full speed in
     /// time and never below what they run at.
     fn part_leg(&self, group: usize, part: &str, asked: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
-        let min = f32::from(self.profile.groups[group].min_percent);
+        let group = &self.profile.groups[group];
+        let min = f32::from(slowest_worth_running(group, self.profile.floor_power));
         let full_at = part_full_at(part);
         let mut points: Vec<(f32, f32)> = asked
             .into_iter()
@@ -1065,15 +1066,23 @@ mod tests {
         let group = &mut rig.profile.groups[0];
         group.loudness = lianli_shared::tuning::LoudnessSource::Measured;
         for step in &mut group.steps {
+            step.measured = true;
             step.excess_power = if step.pwm_percent <= 45 {
                 0.0
             } else {
                 floor_power * 10.0
             };
         }
-        let set = rear(&rig, &curve("[[30,20],[55,30],[70,45],[80,65],[90,100]]"));
+        for point in &mut rig.record.points {
+            point.extras.insert("Chipset A".into(), 45.0);
+        }
+        let group = r#"{"legs":[
+            {"sensor":"cpu","points":[[30,20],[55,30],[70,45],[80,65],[90,100]]},
+            {"sensor":"Chipset A","points":[[50,5],[65,60]]}]}"#;
+        let set = rear(&rig, group);
         assert_eq!(points(&set, 0)[0].1, 40.0);
         assert!(points(&set, 0).iter().all(|point| point.1 >= 40.0));
+        assert_eq!(set.modes[0].also[0][0].points[0].1, 40.0);
         assert!(keys(&set).contains(&"raisedToUnheard"));
         assert!(!keys(&set).contains(&"raisedToMinimum"));
     }
