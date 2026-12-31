@@ -333,6 +333,10 @@ const messages: typeof en = {
     radiatorCpu: "El de la refrigeración de la CPU",
     radiatorGpu: "El de la tarjeta gráfica",
     noRadiator: "No",
+    slowest: "Velocidad más lenta",
+    slowestPlaceholder: "%, automática",
+    slowestHint:
+      "Velocidad más lenta: los modos nunca hacen girar el grupo más lento que esto. Déjala vacía para que decida la calibración. Después de cambiarla, elige el modo otra vez.",
     choose: "Elegir",
     notes: "Notas",
     notesPlaceholder: "Por ejemplo: justo debajo de la tarjeta gráfica",

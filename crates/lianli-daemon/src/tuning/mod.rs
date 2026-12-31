@@ -571,8 +571,26 @@ impl TuningHost {
         export::labels(profile, &store::load_description(&self.profile_path))
     }
 
+    /// Keeps what the user wrote. A changed slowest speed changes the modes on
+    /// offer, but nothing the fans follow until a mode is chosen.
     pub fn describe(&self, description: PcDescription) -> Result<(), UiError> {
-        store::save_description(&self.profile_path, description).map_err(not_saved)
+        let description = description.tidied();
+        let before = store::load_description(&self.profile_path);
+        let same_speeds = before.slowest_percents() == description.slowest_percents();
+        {
+            let inner = self.inner.lock();
+            if !same_speeds && (inner.running || !inner.runner_gone) {
+                return Err(refusal(
+                    "deleteWhileRunning",
+                    "Wait for the calibration to finish before changing results",
+                ));
+            }
+            store::save_description(&self.profile_path, description).map_err(not_saved)?;
+        }
+        if !same_speeds {
+            self.refresh();
+        }
+        Ok(())
     }
 
     /// Everything measured and the profile built from it. A profile saved
@@ -1187,7 +1205,12 @@ impl TuningHost {
     }
 
     /// Works the profile out again from everything measured, and saves it.
-    fn rebuild(&self, run: &store::StoredRun, measured: RunRecord) -> CoolingProfile {
+    fn rebuild(&self, run: &store::StoredRun, mut measured: RunRecord) -> CoolingProfile {
+        let description = store::load_description(&self.profile_path);
+        let chosen = description.slowest_percents();
+        for group in &mut measured.groups {
+            group.chosen_min = chosen.get(group.device_id.as_str()).copied();
+        }
         let pump = run.pump_part();
         let mut profile = build_profile_with_parts(measured.clone(), pump, run.heard());
         let before = self.profile().map(|before| before.part_sources);
@@ -1636,6 +1659,7 @@ mod tests {
                     stalled_at: None,
                     levels_db: Vec::new(),
                     tones_db: Vec::new(),
+                    chosen_min: None,
                 })
                 .collect(),
             ..RunRecord::empty()
@@ -1695,6 +1719,86 @@ mod tests {
         assert!(host.profile().unwrap().imported.is_some());
         host.drop_imported().unwrap();
         assert!(host.profile().unwrap().imported.is_none());
+    }
+
+    #[test]
+    fn a_chosen_slowest_speed_changes_the_modes_at_once_and_after_every_test() {
+        use lianli_shared::pc_description::GroupDescription;
+        let (_directory, host) = host();
+        let chosen = |slowest_percent| PcDescription {
+            groups: vec![GroupDescription {
+                device_id: "wireless:bb".into(),
+                slowest_percent,
+                ..GroupDescription::default()
+            }],
+            ..PcDescription::default()
+        };
+        host.describe(chosen(Some(60))).unwrap();
+        assert!(host.profile().is_none());
+
+        let finish = || {
+            let mut record = record_of(&[fan_group("wireless:aa", 3), fan_group("wireless:bb", 3)]);
+            record.sources.insert(
+                lianli_shared::tuning::TempSensor::Cpu,
+                SensorSource::CpuUsage,
+            );
+            for group in &mut record.groups {
+                group.sweep = [20u8, 60, 100]
+                    .map(|pwm_percent| lianli_tuning::sweep::RawSweepStep {
+                        pwm_percent,
+                        rpm: vec![u16::from(pwm_percent) * 20; 3],
+                    })
+                    .to_vec();
+            }
+            host.set_running_for_test(true);
+            host.inner.lock().part = TuningPart::FansCpu;
+            host.finish(
+                Outcome::Completed(Box::new(record)),
+                ended(TuningState::Finished),
+                None,
+            );
+        };
+        let minimums = || -> Vec<Option<u8>> {
+            let profile = host.profile().unwrap();
+            profile
+                .groups
+                .iter()
+                .map(|group| group.chosen_min)
+                .collect()
+        };
+        let slowest = || {
+            let plan = &host.profile().unwrap().imported.unwrap().modes[0];
+            match &plan.groups[1] {
+                lianli_shared::tuning::GroupSetting::Curve { points, .. } => points[0].1,
+                other => panic!("{other:?}"),
+            }
+        };
+        finish();
+        assert_eq!(minimums(), [None, Some(60)]);
+
+        host.describe(chosen(None)).unwrap();
+        assert_eq!(minimums(), [None, None]);
+        let (files, _) = host.export().unwrap();
+        let answer = files.iter().find(|file| file.name == "answer_app.json");
+        host.import_answer(&answer.unwrap().text).unwrap();
+        let asked = slowest();
+        assert!(asked < 60.0);
+
+        host.describe(chosen(Some(60))).unwrap();
+        assert_eq!(slowest(), 60.0);
+        finish();
+        assert_eq!(slowest(), 60.0);
+        host.describe(chosen(None)).unwrap();
+        assert_eq!(slowest(), asked);
+
+        host.set_running_for_test(true);
+        assert_eq!(
+            host.describe(chosen(Some(60))).unwrap_err().message.key,
+            "daemon.tuning.deleteWhileRunning"
+        );
+        let mut noted = chosen(None);
+        noted.comments = "Said during a calibration".into();
+        host.describe(noted).unwrap();
     }
 
     #[test]

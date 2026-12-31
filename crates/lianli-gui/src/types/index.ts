@@ -1051,6 +1051,7 @@ export interface GroupDescription {
   role: FanRole | null;
   position: FanPosition | null;
   radiator: RadiatorOf | null;
+  slowest_percent: number | null;
   notes: string;
 }
 

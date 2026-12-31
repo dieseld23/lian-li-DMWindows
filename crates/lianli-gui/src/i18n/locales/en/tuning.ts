@@ -327,6 +327,10 @@ export default {
     radiatorCpu: "The CPU cooler's",
     radiatorGpu: "The graphics card's",
     noRadiator: "No",
+    slowest: "Slowest speed",
+    slowestPlaceholder: "%, automatic",
+    slowestHint:
+      "Slowest speed: the modes never run the group slower than this. Leave it empty to let the calibration decide. After a change, choose the mode again.",
     choose: "Choose",
     notes: "Notes",
     notesPlaceholder: "Such as: right under the graphics card",

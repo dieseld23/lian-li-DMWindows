@@ -251,6 +251,7 @@ const messages: typeof en = {
       pointRange: "{group} tiene un punto fuera de 0 a 110 °C o de 0 a 100 %",
       fallingCurve: "{group} reduce la velocidad al calentarse, a {celsius} °C",
       raisedToMinimum: "{group} se subió al {percent} %, lo más lento a lo que sus ventiladores giran con fiabilidad",
+      raisedToChosen: "{group} se subió al {percent} %, la velocidad más lenta que elegiste",
       raisedToUnheard: "{group} se subió al {percent} %; por debajo de eso no hace menos ruido",
       extendedToFull: "Se hizo que {group} llegue al 100 % a los {celsius} °C",
       raisedToProtection: "{group} se subió donde giraba despacio estando caliente",
@@ -323,6 +324,8 @@ const messages: typeof en = {
       humBand: "{group} zumba entre {low} y {high} rpm; los modos saltan ese intervalo",
       inaudibleBelow:
         "{group} suena menos que la habitación hasta el {percent} %; hacerlo girar más lento no aporta nada",
+      inaudibleChosen:
+        "{group} suena menos que la habitación hasta el {percent} %. Los modos lo mantienen al {slowest} % o más, como elegiste",
       inaudibleKept:
         "{group} suena menos que la habitación hasta el {percent} %, así que los modos lo mantienen al {slowest} % o más",
       littleGainAbove: "Hacer girar {group} a más del {percent} % baja las temperaturas menos de medio grado",

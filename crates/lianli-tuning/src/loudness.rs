@@ -28,8 +28,12 @@ pub fn unheard_up_to(group: &GroupProfile, floor_power: f32) -> Option<u8> {
 
 /// The slowest speed worth giving a group: below it the fans cool less and
 /// are no quieter. It stays clear of a hum, upwards only while that is
-/// unheard too. Without a microphone it is the group's own minimum.
+/// unheard too. Without a microphone it is the group's own minimum. What the
+/// owner chose comes before all of that, as long as the fans turn.
 pub fn slowest_worth_running(group: &GroupProfile, floor_power: f32) -> u8 {
+    if let Some(chosen) = group.chosen_min {
+        return chosen.clamp(group.min_percent, 100);
+    }
     let Some(unheard) = unheard_up_to(group, floor_power) else {
         return group.min_percent;
     };
@@ -316,6 +320,7 @@ mod tests {
             name: "Bottom".into(),
             fan_count: 3,
             min_percent: 11,
+            chosen_min: None,
             stalls_at: None,
             steps,
             hum_bands: Vec::new(),
@@ -344,6 +349,15 @@ mod tests {
         assert_eq!(slowest_worth_running(&estimated, 10.0), 11);
         let all_heard = heard_group(&[], LoudnessSource::Measured);
         assert_eq!(slowest_worth_running(&all_heard, 10.0), 11);
+    }
+
+    #[test]
+    fn the_owners_slowest_speed_stands_in_for_the_unheard_one() {
+        let mut group = heard_group(&[20, 30, 40], LoudnessSource::Measured);
+        for (chosen, slowest) in [(30, 30), (50, 50), (5, 11)] {
+            group.chosen_min = Some(chosen);
+            assert_eq!(slowest_worth_running(&group, 10.0), slowest);
+        }
     }
 
     #[test]

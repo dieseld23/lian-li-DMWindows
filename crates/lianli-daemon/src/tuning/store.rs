@@ -589,6 +589,7 @@ mod tests {
                     stalled_at: None,
                     levels_db: Vec::new(),
                     tones_db: Vec::new(),
+                    chosen_min: None,
                 })
                 .collect(),
             gpu_phase_ran,

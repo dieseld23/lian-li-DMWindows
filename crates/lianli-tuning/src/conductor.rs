@@ -927,6 +927,7 @@ impl Conductor {
                     stalled_at: None,
                     levels_db: Vec::new(),
                     tones_db: Vec::new(),
+                    chosen_min: None,
                 })
                 .collect(),
             sources: available.sources.clone(),

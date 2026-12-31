@@ -323,6 +323,10 @@ const messages: typeof en = {
     radiatorCpu: "CPU 散热器的散热排",
     radiatorGpu: "显卡的散热排",
     noRadiator: "否",
+    slowest: "最低转速",
+    slowestPlaceholder: "%，自动",
+    slowestHint:
+      "最低转速：各模式都不会让该组低于此转速。留空则由校准决定。更改后请重新选择模式。",
     choose: "选择",
     notes: "备注",
     notesPlaceholder: "例如：位于显卡正下方",

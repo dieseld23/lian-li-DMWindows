@@ -26,6 +26,11 @@ heard at 40%. Slower fans would cool less and be no quieter. Only to stay clear
 of a hum may a mode go slower. Without a microphone, the slowest speed at which
 the fans turn reliably is the only limit.
 
+To choose a group's slowest speed yourself, set **Slowest speed** for it under
+**Describe your PC**. Every mode then uses that instead, an AI's answer too, and
+a later calibration keeps it. Fans that need more to turn still get it. Choose the
+mode again afterwards: nothing changes for the fans before that.
+
 Choosing a mode writes ordinary fan curves named after the mode and the group,
 such as `Quiet: Rear Fans`, and points the calibrated groups at them. Curves from an
 AI's answer end in `(AI)`. A curve you made yourself is never replaced or

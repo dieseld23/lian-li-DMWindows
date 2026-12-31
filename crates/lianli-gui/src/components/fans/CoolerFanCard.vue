@@ -73,6 +73,7 @@ async function choose(chosen: string[]) {
         role: null,
         position: null,
         radiator: null,
+        slowest_percent: null,
         notes: "",
       });
     }

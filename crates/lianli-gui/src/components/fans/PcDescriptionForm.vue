@@ -82,6 +82,7 @@ onMounted(async () => {
         role: null,
         position: null,
         radiator: null,
+        slowest_percent: null,
         notes: "",
       };
       saved.groups.push(added);
@@ -141,12 +142,17 @@ async function save() {
             <span class="muted">{{ t("tuning.describe.radiator") }}</span>
             <n-select v-model:value="group.radiator" size="small" clearable :options="radiators" :placeholder="t('tuning.describe.noRadiator')" />
           </label>
+          <label>
+            <span class="muted">{{ t("tuning.describe.slowest") }}</span>
+            <n-input-number v-model:value="group.slowest_percent" size="small" :min="1" :max="100" :precision="0" :placeholder="t('tuning.describe.slowestPlaceholder')" />
+          </label>
         </div>
         <label>
           <span class="muted">{{ t("tuning.describe.notes") }}</span>
           <n-input v-model:value="group.notes" size="small" :maxlength="MAX_TEXT" :placeholder="t('tuning.describe.notesPlaceholder')" />
         </label>
       </fieldset>
+      <p v-if="shown.length" class="hint">{{ t("tuning.describe.slowestHint") }}</p>
 
       <fieldset class="group">
         <legend>{{ t("tuning.describe.pc") }}</legend>

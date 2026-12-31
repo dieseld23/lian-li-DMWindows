@@ -42,6 +42,9 @@ pub struct GroupRecord {
     /// Sound part fills it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tones_db: Vec<f32>,
+    /// What the owner chose, which no part measures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_min: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -396,6 +399,7 @@ fn loudness(record: &RunRecord) -> Loudness {
                 name: group.name.clone(),
                 fan_count: group.fan_count,
                 min_percent: draft.min_percent,
+                chosen_min: group.chosen_min,
                 stalls_at: group.stalled_at,
                 steps: draft
                     .steps
@@ -1663,6 +1667,7 @@ pub(crate) mod testkit {
             stalled_at: None,
             levels_db: vec![None; PERCENTS.len()],
             tones_db: Vec::new(),
+            chosen_min: None,
         }
     }
 
@@ -1831,6 +1836,7 @@ pub(crate) mod testkit {
             stalled_at: None,
             levels_db: vec![None; 9],
             tones_db: Vec::new(),
+            chosen_min: None,
         };
         let point = |source, speeds: [u8; 3], cpu: f32, watts: f32| SteadyPoint {
             source,

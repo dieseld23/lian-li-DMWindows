@@ -348,6 +348,7 @@ pub(crate) mod testkit {
             name: "UNI FAN TL Wireless".into(),
             fan_count,
             min_percent: 11,
+            chosen_min: None,
             stalls_at: None,
             steps: Vec::new(),
             hum_bands: Vec::new(),

@@ -634,6 +634,7 @@ fn fans_record(rig: &Rig) -> crate::profile::RunRecord {
             stalled_at: None,
             levels_db: vec![None; 2],
             tones_db: Vec::new(),
+            chosen_min: None,
         })
         .collect();
     record

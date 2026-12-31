@@ -607,6 +607,9 @@ pub struct GroupProfile {
     pub name: String,
     pub fan_count: u8,
     pub min_percent: u8,
+    /// The slowest speed the owner wants of the group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_min: Option<u8>,
     /// The fastest asked speed at which a fan of the group stood still.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalls_at: Option<u8>,
@@ -1247,6 +1250,7 @@ mod tests {
                 name: "UNI FAN TL Wireless".into(),
                 fan_count: 2,
                 min_percent: 11,
+                chosen_min: None,
                 stalls_at: None,
                 steps: vec![SweepStep {
                     pwm_percent: 45,

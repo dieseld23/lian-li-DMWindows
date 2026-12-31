@@ -58,7 +58,9 @@ fn part_of(code: &str, record: &RunRecord, heard: bool) -> TuningPart {
             TuningPart::Quick
         }
         "gpuLoadUnsteady" | "ineffectiveGroup" => TuningPart::Game,
-        "humBand" | "inaudibleBelow" | "inaudibleKept" if heard => TuningPart::Sound,
+        "humBand" | "inaudibleBelow" | "inaudibleChosen" | "inaudibleKept" if heard => {
+            TuningPart::Sound
+        }
         _ if code.starts_with("sound") => TuningPart::Sound,
         _ if code.starts_with("pump") => TuningPart::Pump,
         _ => fans,
@@ -806,8 +808,22 @@ pub fn findings(
             let sets = |plan: &ModePlan| {
                 matches!(plan.groups.get(index), Some(GroupSetting::Curve { .. }))
             };
-            list.push(if profile.modes.iter().any(sets) {
-                let slowest = slowest_worth_running(group, profile.floor_power);
+            let slowest = slowest_worth_running(group, profile.floor_power);
+            let set = profile.modes.iter().any(sets);
+            list.push(if set && group.chosen_min.is_some() {
+                finding(
+                    "inaudibleChosen",
+                    format!(
+                        "{} is quieter than the room up to {percent}%. The modes keep it at {slowest}% or faster, as you set",
+                        group.name
+                    ),
+                    key("inaudibleChosen")
+                        .param("group", &group.name)
+                        .param("percent", percent)
+                        .param("slowest", slowest),
+                    Some(group),
+                )
+            } else if set {
                 finding(
                     "inaudibleKept",
                     format!(
@@ -1066,6 +1082,12 @@ mod tests {
         assert_eq!(kept.code, "inaudibleKept");
         assert_eq!(kept.ui.params["percent"], "45");
         assert_eq!(kept.ui.params["slowest"], "40");
+
+        record.groups[2].chosen_min = Some(30);
+        let chosen = unheard(&record);
+        assert_eq!(chosen.code, "inaudibleChosen");
+        assert_eq!(chosen.ui.params["percent"], "45");
+        assert_eq!(chosen.ui.params["slowest"], "30");
 
         record.gpu_phase_ran = false;
         let left_alone = unheard(&record);

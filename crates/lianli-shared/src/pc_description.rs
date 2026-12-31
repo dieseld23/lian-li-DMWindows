@@ -47,6 +47,8 @@ pub struct GroupDescription {
     pub role: Option<FanRole>,
     pub position: Option<FanPosition>,
     pub radiator: Option<RadiatorOf>,
+    /// The slowest speed a mode may give the group, in percent.
+    pub slowest_percent: Option<u8>,
     pub notes: String,
 }
 
@@ -92,6 +94,9 @@ impl PcDescription {
             cut(&mut group.label, MAX_LABEL_CHARS);
             cut(&mut group.fan_model, MAX_TEXT_CHARS);
             cut(&mut group.notes, MAX_TEXT_CHARS);
+            group
+                .slowest_percent
+                .take_if(|percent| !(1..=100).contains(percent));
         }
         for text in [
             &mut self.cpu,
@@ -117,6 +122,13 @@ impl PcDescription {
         self.groups
             .iter()
             .find(|group| group.device_id == device_id)
+    }
+
+    pub fn slowest_percents(&self) -> BTreeMap<&str, u8> {
+        self.groups
+            .iter()
+            .filter_map(|group| Some((group.device_id.as_str(), group.slowest_percent?)))
+            .collect()
     }
 }
 
@@ -156,6 +168,7 @@ mod tests {
                 role: Some(FanRole::Intake),
                 position: Some(FanPosition::Bottom),
                 radiator: None,
+                slowest_percent: Some(30),
                 notes: "Right under the graphics card".into(),
             }],
             wants: Wants {
@@ -180,6 +193,7 @@ mod tests {
                 GroupDescription {
                     device_id: "wireless:aa".into(),
                     label: "x".repeat(90),
+                    slowest_percent: Some(0),
                     ..GroupDescription::default()
                 },
                 GroupDescription::default(),
@@ -197,6 +211,7 @@ mod tests {
         assert_eq!(tidied.case, "Mid tower");
         assert_eq!(tidied.groups.len(), 1);
         assert_eq!(tidied.groups[0].label.len(), MAX_LABEL_CHARS);
+        assert_eq!(tidied.groups[0].slowest_percent, None);
         assert_eq!(tidied.wants.cpu_max_c, None);
         assert_eq!(tidied.wants.gpu_max_c, Some(80.0));
         assert!(tidied.wants.per_mode.is_empty());

@@ -577,15 +577,20 @@ impl Checker<'_> {
             for point in &mut points {
                 point.1 = point.1.max(f32::from(min));
             }
-            let (key, english) = if min > group.min_percent {
-                (
-                    "raisedToUnheard",
-                    format!("{label} was raised to {min}%; it is no quieter below that"),
-                )
-            } else {
+            let (key, english) = if min <= group.min_percent {
                 (
                     "raisedToMinimum",
                     format!("{label} was raised to {min}%, the slowest its fans run reliably"),
+                )
+            } else if group.chosen_min.is_some() {
+                (
+                    "raisedToChosen",
+                    format!("{label} was raised to {min}%, the slowest speed you set for it"),
+                )
+            } else {
+                (
+                    "raisedToUnheard",
+                    format!("{label} was raised to {min}%; it is no quieter below that"),
                 )
             };
             notes.with(
@@ -1085,6 +1090,14 @@ mod tests {
         assert_eq!(set.modes[0].also[0][0].points[0].1, 40.0);
         assert!(keys(&set).contains(&"raisedToUnheard"));
         assert!(!keys(&set).contains(&"raisedToMinimum"));
+
+        rig.profile.groups[0].chosen_min = Some(25);
+        let set = rear(&rig, group);
+        assert_eq!(points(&set, 0)[0].1, 25.0);
+        assert_eq!(points(&set, 0)[1].1, 30.0);
+        assert_eq!(set.modes[0].also[0][0].points[0].1, 25.0);
+        assert!(keys(&set).contains(&"raisedToChosen"));
+        assert!(!keys(&set).contains(&"raisedToUnheard"));
     }
 
     #[test]
