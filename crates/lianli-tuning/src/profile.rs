@@ -1476,7 +1476,11 @@ pub fn playbacks(profile: &CoolingProfile) -> Vec<Playback> {
                 mode: plan.mode,
                 cpu_c,
                 fans: fans
-                    .map(|(setting, group)| at(setting, cpu_c).unwrap_or(group.min_percent))
+                    .map(|(setting, group)| match setting {
+                        GroupSetting::Untouched => group.min_percent,
+                        _ => at(setting, cpu_c)
+                            .unwrap_or_else(|| slowest_worth_running(group, profile.floor_power)),
+                    })
                     .collect(),
                 pump: plan.pump.as_ref().and_then(|setting| at(setting, cpu_c)),
             };
@@ -2041,6 +2045,17 @@ mod tests {
         assert!((card.sensitivity[1] - 20.0).abs() < 0.6, "{card:?}");
         assert!((profile.idle_fraction[&HeatSource::Cpu] - 0.2).abs() < 0.05);
         assert!((profile.idle_fraction[&HeatSource::Gpu] - 0.2).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_mode_is_played_no_slower_than_it_runs() {
+        let mut record = record();
+        record.groups[1].chosen_min = Some(60);
+        let played = playbacks(&build_profile(record));
+        assert!(!played.is_empty());
+        for playback in played {
+            assert!(playback.fans[1] >= 60, "{playback:?}");
+        }
     }
 
     #[test]

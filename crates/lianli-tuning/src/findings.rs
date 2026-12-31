@@ -810,7 +810,7 @@ pub fn findings(
             };
             let slowest = slowest_worth_running(group, profile.floor_power);
             let set = profile.modes.iter().any(sets);
-            list.push(if set && group.chosen_min.is_some() {
+            list.push(if set && group.chosen_min == Some(slowest) {
                 finding(
                     "inaudibleChosen",
                     format!(
@@ -823,7 +823,7 @@ pub fn findings(
                         .param("slowest", slowest),
                     Some(group),
                 )
-            } else if set {
+            } else if set && group.chosen_min.is_none() {
                 finding(
                     "inaudibleKept",
                     format!(
@@ -1088,6 +1088,11 @@ mod tests {
         assert_eq!(chosen.code, "inaudibleChosen");
         assert_eq!(chosen.ui.params["percent"], "45");
         assert_eq!(chosen.ui.params["slowest"], "30");
+
+        // The fans need 20% to turn, so what they get is not what was set.
+        record.groups[2].chosen_min = Some(5);
+        assert_eq!(unheard(&record).code, "inaudibleBelow");
+        record.groups[2].chosen_min = Some(30);
 
         record.gpu_phase_ran = false;
         let left_alone = unheard(&record);

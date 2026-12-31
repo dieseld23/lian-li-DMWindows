@@ -202,7 +202,7 @@ export const useTuningStore = defineStore("tuning", () => {
 
   async function saveDescription(description: PcDescription) {
     await ipc.request("SetPcDescription", { description });
-    await refreshProfile();
+    await refreshProfile().catch(() => undefined);
   }
 
   async function checkAnswer(text: string) {
