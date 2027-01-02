@@ -6,23 +6,11 @@ import { useDevicesStore } from "@/stores/devices";
 import { useConfigStore } from "@/stores/config";
 import { useThermalStore } from "@/stores/thermal";
 import { useLcdStore } from "@/stores/lcd";
+import { alertTemperature } from "@/stores/sensorOptions";
 import { DONGLE_FAMILIES } from "@/constants";
 import type { DaemonInfo, SensorInfo, TelemetrySnapshot, WirelessDongle } from "@/types";
 import type { UiMessage } from "@/utils/backendText";
 import { screenMotorId } from "@/utils/screenMotion";
-
-function findTemp(sensors: SensorInfo[], kind: "cpu" | "gpu"): number | null {
-  const match = sensors.find((s) => {
-    if (s.unit !== "C") return false;
-    const name = (s.display_name ?? "").toLowerCase();
-    if (kind === "cpu") return name.includes("cpu") || name.includes("core");
-    return (
-      name.includes("gpu") ||
-      (s.source.type === "nvidia_gpu" && (s.source as any).metric === "temp")
-    );
-  });
-  return match?.current_value ?? null;
-}
 
 const FOREGROUND_POLL_MS = 2000;
 const BACKGROUND_POLL_MS = 10000;
@@ -96,7 +84,7 @@ export const useDaemonStore = defineStore("daemon", () => {
         if (config.config.thermal_alert.cpu.enabled || config.config.thermal_alert.gpu.enabled) {
           try {
             const sensors = await ipc.request<SensorInfo[]>("ListSensors");
-            thermal.setTemps(findTemp(sensors, "cpu"), findTemp(sensors, "gpu"));
+            thermal.setTemps(alertTemperature(sensors, "cpu_temp"), alertTemperature(sensors, "gpu_temp"));
           } catch {
             thermal.setTemps(null, null);
           }

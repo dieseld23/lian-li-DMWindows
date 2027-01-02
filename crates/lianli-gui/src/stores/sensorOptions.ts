@@ -220,3 +220,10 @@ export function inferSensorCategory(src: SensorSourceConfig): SensorCategory | n
       return null;
   }
 }
+
+/** Reads the sensor the daemon's alert monitor follows, so the status shown matches the lights. */
+export function alertTemperature(sensors: SensorInfo[], category: "cpu_temp" | "gpu_temp"): number | null {
+  const matches = sensors.filter((s) => s.unit === "C" && inferSensorCategory(sourceToConfig(s.source)) === category);
+  const sensor = matches.find((s) => s.source.type === "nvidia_gpu") ?? matches[0];
+  return sensor?.current_value ?? null;
+}

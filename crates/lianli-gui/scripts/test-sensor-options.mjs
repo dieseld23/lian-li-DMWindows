@@ -9,9 +9,12 @@ const i18nStub = toDataUrl(
 const source = await readFile(new URL("../src/stores/sensorOptions.ts", import.meta.url), "utf8");
 const javascript = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-}).outputText.replace(`from "@/i18n"`, `from "${i18nStub}"`);
-const { decodeOption, enumerateSensorsAsOptions, gaugeTextForSource, optionForConfig, sourceConfigsAsOptions } =
-  await import(toDataUrl(javascript));
+}).outputText
+  .replace(`from "@/i18n"`, `from "${i18nStub}"`)
+  .replace(`from "@/utils/platform"`, `from "${toDataUrl("export const IS_WINDOWS = false;")}"`);
+const {
+  alertTemperature, decodeOption, enumerateSensorsAsOptions, gaugeTextForSource, optionForConfig, sourceConfigsAsOptions,
+} = await import(toDataUrl(javascript));
 
 const withSortedKeys = (value) => Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
 
@@ -42,4 +45,42 @@ assert.equal(decodeOption("command"), null);
 assert.equal(decodeOption("invalid JSON"), null);
 assert.equal(optionForConfig([], { type: "cpu_usage" }), "");
 assert.deepEqual(sourceConfigsAsOptions([], true), [{ label: "Custom command", value: "command" }]);
+
+const hwmon = (name, label, device_name, sensor_name, current_value, unit = "C") => ({
+  source: { type: "hwmon", name, label, device_path: "" },
+  sensor_name: { device_name, sensor_name },
+  display_name: null,
+  unit,
+  current_value,
+});
+const nvidia = (metric, unit, current_value) => ({
+  source: { type: "nvidia_gpu", gpu_index: 0, metric },
+  sensor_name: null,
+  display_name: `NVIDIA GeForce RTX 5080: ${metric}`,
+  unit,
+  current_value,
+});
+const coolant = {
+  source: { type: "wireless_coolant", device_id: "aio" },
+  sensor_name: null,
+  display_name: "CPU Cooler (Coolant)",
+  unit: "C",
+  current_value: 31,
+};
+const board = hwmon("nct6687", "temp1", "Motherboard", "CPU", 49);
+const ryzen = [hwmon("k10temp", "temp1", "CPU", "Control Temp", 86), hwmon("k10temp", "temp3", "CPU", "Temp Die 1", 39)];
+const radeon = [
+  hwmon("amdgpu", "in0", "AMD GPU 0", "GPU Voltage", 900, "V"),
+  hwmon("amdgpu", "temp1", "AMD GPU 0", "Edge Temp", 62),
+  hwmon("amdgpu", "temp2", "AMD GPU 0", "Hotspot Temp", 78),
+];
+const geforce = [nvidia("usage", "PERCENT", 97), nvidia("temp", "C", 71)];
+
+assert.equal(alertTemperature([coolant, board, ...ryzen, ...geforce], "cpu_temp"), 86);
+assert.equal(alertTemperature([hwmon("coretemp", "temp1", "CPU", "Control Temp", 91)], "cpu_temp"), 91);
+assert.equal(alertTemperature([coolant, board], "cpu_temp"), null);
+assert.equal(alertTemperature([...ryzen, ...radeon], "gpu_temp"), 62);
+assert.equal(alertTemperature([...radeon, ...geforce], "gpu_temp"), 71);
+assert.equal(alertTemperature(ryzen, "gpu_temp"), null);
+assert.equal(alertTemperature([{ ...ryzen[0], current_value: null }, ryzen[1]], "cpu_temp"), null);
 console.log("Sensor picker configuration conversion and saved selections passed");
