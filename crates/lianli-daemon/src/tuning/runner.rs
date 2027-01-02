@@ -514,7 +514,7 @@ mod tests {
             listed("Motherboard", "Thermistor 15", ""),
             listed("Motherboard (unconfirmed)", "Chipset A", ""),
             listed("NVMe Storage Device", "Fast 2TB", "a"),
-            listed("NVMe Storage Device", "Fast 2TB", "b"),
+            listed("Disk 2 (D:), NVMe Storage Device", "Fast 2TB", "b"),
             listed("CPU", "Control Temp", ""),
         ];
         let held: Vec<(String, f32)> = watched(&all)

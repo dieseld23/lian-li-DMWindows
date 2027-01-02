@@ -3,7 +3,7 @@
 mod bus;
 mod cpu_power;
 mod cpu_temp;
-mod drive_temp;
+pub(crate) mod drive_temp;
 mod intel_temp;
 pub(crate) mod net_disk;
 mod pawnio;

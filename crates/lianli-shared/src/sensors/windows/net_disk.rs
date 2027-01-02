@@ -8,14 +8,19 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_ROW2, MIB_IF_TABLE2,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
 use windows_sys::Win32::System::Ioctl::{
-    DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE, IOCTL_STORAGE_GET_DEVICE_NUMBER,
+    DISK_EXTENT, DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE, IOCTL_STORAGE_GET_DEVICE_NUMBER,
     STORAGE_DEVICE_NUMBER,
 };
+use windows_sys::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE};
 use windows_sys::Win32::System::IO::DeviceIoControl;
 
 const HARDWARE_INTERFACE: u8 = 1;
 pub(crate) const MAX_DRIVES: u32 = 32;
+const MAX_EXTENTS: usize = 32;
+/// From `ntddvol.h`; windows-sys leaves it out.
+const IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: u32 = 0x0056_0000;
 const FILE_SHARE_READ_WRITE: u32 = 3;
 
 pub(crate) struct Interface {
@@ -123,11 +128,62 @@ pub(crate) fn drive_counters(name: &str) -> std::io::Result<(u64, u64)> {
     ))
 }
 
-pub(crate) fn drives() -> Vec<String> {
+pub(crate) fn drive_numbers() -> Vec<u32> {
     (0..MAX_DRIVES)
-        .map(drive_name)
-        .filter(|name| drive_counters(name).is_ok())
+        .filter(|number| drive_counters(&drive_name(*number)).is_ok())
         .collect()
+}
+
+pub(crate) fn drives() -> Vec<String> {
+    drive_numbers().into_iter().map(drive_name).collect()
+}
+
+/// `VOLUME_DISK_EXTENTS` with room for a volume that spans several drives.
+#[repr(C)]
+#[derive(Default)]
+struct VolumeExtents {
+    count: u32,
+    extents: [DISK_EXTENT; MAX_EXTENTS],
+}
+
+/// Each drive letter with the number of a physical drive behind it. A letter
+/// that spans several drives is listed once for each of them.
+pub(crate) fn drive_letters() -> Vec<(char, u32)> {
+    let present = unsafe { GetLogicalDrives() };
+    let mut letters = Vec::new();
+    for letter in ('A'..='Z').filter(|letter| present >> (*letter as u32 - 'A' as u32) & 1 != 0) {
+        let root = [letter as u16, u16::from(b':'), u16::from(b'\\'), 0];
+        // `root` is a terminated string. Network and optical drives are left alone.
+        let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+        if kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE {
+            continue;
+        }
+        let Ok(volume) = open_device(&format!("{letter}:")).and_then(|device| {
+            query::<VolumeExtents>(&device, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS)
+        }) else {
+            continue;
+        };
+        for extent in volume.extents.iter().take(volume.count as usize) {
+            if !letters.contains(&(letter, extent.DiskNumber)) {
+                letters.push((letter, extent.DiskNumber));
+            }
+        }
+    }
+    letters
+}
+
+/// How Disk Management identifies a drive, such as "Disk 0 (C:, D:)".
+pub(crate) fn disk_title(number: u32, letters: &[(char, u32)]) -> String {
+    let own: Vec<String> = letters
+        .iter()
+        .filter(|(_, drive)| *drive == number)
+        .map(|(letter, _)| format!("{letter}:"))
+        .collect();
+    if own.is_empty() {
+        format!("Disk {number}")
+    } else {
+        format!("Disk {number} ({})", own.join(", "))
+    }
 }
 
 /// The physical drive that holds the Windows volume.
@@ -168,6 +224,27 @@ mod tests {
         assert!(drives().contains(&system));
         let (read, _written) = drive_counters(&system).unwrap();
         assert!(read > 0);
+    }
+
+    #[test]
+    fn a_disk_title_names_every_letter_on_that_drive() {
+        let letters = [('C', 0), ('D', 2), ('E', 0), ('F', 12), ('D', 3)];
+        assert_eq!(disk_title(0, &letters), "Disk 0 (C:, E:)");
+        assert_eq!(disk_title(1, &letters), "Disk 1");
+        assert_eq!(disk_title(2, &letters), "Disk 2 (D:)");
+        assert_eq!(disk_title(3, &letters), "Disk 3 (D:)");
+    }
+
+    #[test]
+    fn the_windows_letter_belongs_to_the_system_drive() {
+        let volume = std::env::var("SystemDrive").unwrap();
+        let letter = volume.chars().next().unwrap().to_ascii_uppercase();
+        let letters = drive_letters();
+        let (_, number) = letters
+            .iter()
+            .find(|(known, _)| *known == letter)
+            .expect("system drive letter");
+        assert_eq!(Some(drive_name(*number)), system_drive());
     }
 
     #[test]

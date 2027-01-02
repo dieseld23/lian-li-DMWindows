@@ -19,6 +19,10 @@ not recognised.
 The new sensors appear in the sensor list and can drive a fan curve or an
 LCD widget like any other.
 
+Drive temperatures and read and write rates are listed with the disk number
+Disk Management shows, the drive letters on that disk and the drive's model,
+so that several drives of one model can be told apart.
+
 They cost nothing while unused. A small sampling thread runs only while
 something has asked for one of these sensors in the last 20 seconds, and
 reads the motherboard at most once a second and each drive at most once

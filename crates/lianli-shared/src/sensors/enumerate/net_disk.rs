@@ -92,16 +92,32 @@ pub fn disk_names() -> Vec<String> {
     devices
 }
 
+#[cfg(unix)]
+fn titled_disks() -> Vec<(String, String)> {
+    disk_names()
+        .into_iter()
+        .map(|device| {
+            let title = format!("Disk {device}");
+            (device, title)
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn titled_disks() -> Vec<(String, String)> {
+    crate::sensors::windows::drive_temp::titled_drives()
+}
+
 /// Emit read/write rate sensors for every physical block device.
 pub fn enumerate_disk(sensors: &mut Vec<SensorInfo>) {
-    for device in disk_names() {
+    for (device, title) in titled_disks() {
         sensors.push(SensorInfo {
             source: SensorSource::DiskRate {
                 device: device.clone(),
                 direction: DiskDirection::Read,
             },
             sensor_name: None,
-            display_name: Some(format!("Disk {device}: Read")),
+            display_name: Some(format!("{title}: Read")),
             divider: RATE_DIVIDER,
             unit: Unit::MBps,
             current_value: Some(0.0),
@@ -112,7 +128,7 @@ pub fn enumerate_disk(sensors: &mut Vec<SensorInfo>) {
                 direction: DiskDirection::Write,
             },
             sensor_name: None,
-            display_name: Some(format!("Disk {device}: Write")),
+            display_name: Some(format!("{title}: Write")),
             divider: RATE_DIVIDER,
             unit: Unit::MBps,
             current_value: Some(0.0),

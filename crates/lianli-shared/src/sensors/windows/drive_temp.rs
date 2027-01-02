@@ -1,6 +1,8 @@
 //! Drive temperatures from the Windows storage interface.
 
-use super::net_disk::{drive_name, open_device, MAX_DRIVES};
+use super::net_disk::{
+    disk_title, drive_letters, drive_name, drive_numbers, open_device, MAX_DRIVES,
+};
 use super::sampler;
 use super::superio::monitor::SERVE_FOR;
 use crate::sensors::read::SensorReading;
@@ -266,11 +268,42 @@ pub(crate) fn read(identity: &str) -> Result<SensorReading> {
     Ok(SensorReading { value, observed_at })
 }
 
+/// Saved calibrations know a drive by its model alone, so what tells equal
+/// models apart goes into the device name.
+fn shown_name(drive: &Drive, letters: &[(char, u32)]) -> SensorName {
+    let kind = if drive.bus == Bus::Nvme {
+        "NVMe Storage Device"
+    } else {
+        "SATA Storage Device"
+    };
+    SensorName {
+        device_name: format!("{}, {kind}", disk_title(drive.number, letters)),
+        sensor_name: drive.model.clone(),
+    }
+}
+
+/// Every physical drive's device name and the title shown for it.
+pub(crate) fn titled_drives() -> Vec<(String, String)> {
+    let letters = drive_letters();
+    drive_numbers()
+        .into_iter()
+        .map(|number| {
+            let title = disk_title(number, &letters);
+            let title = match describe(number) {
+                Some(drive) => format!("{title}, {}", drive.model),
+                None => title,
+            };
+            (drive_name(number), title)
+        })
+        .collect()
+}
+
 /// Lists the drives that have reported a temperature. Asking keeps the
 /// sampler going, so a list requested again a moment later is current.
 pub(crate) fn listed() -> Vec<SensorInfo> {
     sampler::want_all_drives();
     let now = Instant::now();
+    let letters = drive_letters();
     with_cache(|cache| {
         cache
             .drives
@@ -278,21 +311,13 @@ pub(crate) fn listed() -> Vec<SensorInfo> {
             .filter_map(|(drive, identity)| {
                 let reading = cache.readings.get(identity).copied()?;
                 let name = hwmon_name(drive.bus)?;
-                let device_name = if drive.bus == Bus::Nvme {
-                    "NVMe Storage Device"
-                } else {
-                    "SATA Storage Device"
-                };
                 Some(SensorInfo {
                     source: SensorSource::Hwmon {
                         name: name.into(),
                         label: "temp1".into(),
                         device_path: identity.clone(),
                     },
-                    sensor_name: Some(SensorName {
-                        device_name: device_name.into(),
-                        sensor_name: drive.model.clone(),
-                    }),
+                    sensor_name: Some(shown_name(drive, &letters)),
                     display_name: None,
                     divider: 1,
                     unit: Unit::C,
@@ -313,6 +338,31 @@ mod tests {
             model: model.into(),
             bus,
             seek_penalty,
+        }
+    }
+
+    #[test]
+    fn equal_models_are_told_apart_without_changing_the_sensor_name() {
+        let letters = [('C', 0), ('D', 2), ('E', 2)];
+        let model = "Samsung SSD 990 EVO Plus 2TB";
+        let first = shown_name(&drive(0, model, Bus::Nvme, false), &letters);
+        let second = shown_name(&drive(2, model, Bus::Nvme, false), &letters);
+        let third = shown_name(&drive(5, model, Bus::Sata, false), &letters);
+        assert_eq!(first.device_name, "Disk 0 (C:), NVMe Storage Device");
+        assert_eq!(second.device_name, "Disk 2 (D:, E:), NVMe Storage Device");
+        assert_eq!(third.device_name, "Disk 5, SATA Storage Device");
+        for name in [first, second, third] {
+            assert_eq!(name.sensor_name, model);
+        }
+    }
+
+    #[test]
+    fn every_listed_drive_gets_a_title_with_its_number() {
+        let titled = titled_drives();
+        assert!(!titled.is_empty());
+        for (device, title) in titled {
+            let number = device.strip_prefix("PhysicalDrive").unwrap();
+            assert!(title.starts_with(&format!("Disk {number}")), "{title}");
         }
     }
 
