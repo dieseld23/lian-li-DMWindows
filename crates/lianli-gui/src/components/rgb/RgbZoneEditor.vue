@@ -9,6 +9,7 @@ import ColorPicker from "@/components/rgb/ColorPicker.vue";
 import LedStrip from "@/components/rgb/LedStrip.vue";
 import LabeledSlider from "@/components/common/LabeledSlider.vue";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
+import { colorsForEffect, movesThroughColors, nextColor } from "@/components/rgb/effectColors";
 import { recallDeviceEffect, rememberDeviceEffect } from "@/components/rgb/effectMemory";
 import { RGB_DIRECTIONS, RGB_BRIGHTNESS, modeLabel, scopeLabel } from "@/constants";
 import { useTranslate } from "@/i18n";
@@ -160,15 +161,21 @@ function modeOptions() {
   }));
 }
 
+function openingColors(mode: string): Partial<RgbEffect> {
+  if (props.cap.software_modes?.includes(mode)) return {};
+  const parameters = props.cap.effect_parameters?.find((entry) => entry.mode === mode);
+  return movesThroughColors(parameters) ? { colors: colorsForEffect(effect.value.colors, parameters) } : {};
+}
+
 function onMode(value: string) {
   if (effect.value.mode === value && (!props.perFanOnly || effect.value.scope === "Fan") && (!props.groupEffects || effect.value.scope !== "Fan")) return;
-  if (props.mergedPorts) return patchEffect({ mode: value });
+  if (props.mergedPorts) return patchEffect({ mode: value, ...openingColors(value) });
   const device = config.rgbDeviceConfig(props.deviceId);
   const memoryZone = props.groupEffects ? null : props.zoneIndex;
   rememberDeviceEffect(device, memoryZone, effect.value, false);
   const scope = props.perFanOnly ? "Fan" : props.cap.software_modes?.includes(value) || (props.groupEffects && effect.value.scope === "Fan") ? "All" : effect.value.scope;
   const remembered = recallDeviceEffect(device, memoryZone, scope, value);
-  patchEffect(remembered?.effect ?? { mode: value, scope });
+  patchEffect(remembered?.effect ?? { mode: value, scope, ...openingColors(value) });
 }
 
 function onColor(index: number, value: RGB | any) {
@@ -178,7 +185,7 @@ function onColor(index: number, value: RGB | any) {
 }
 
 function addColor() {
-  patchEffect({ colors: [...effect.value.colors, [255, 255, 255]] });
+  patchEffect({ colors: [...effect.value.colors, nextColor(effect.value.colors)] });
 }
 function removeColor(index: number) {
   if (effect.value.colors.length <= 1) return;

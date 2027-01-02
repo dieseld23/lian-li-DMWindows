@@ -5,6 +5,7 @@ import type { RGB, RGBA, RgbDirection, RgbEffect, RgbEffectParameters } from "@/
 import ColorPicker from "@/components/rgb/ColorPicker.vue";
 import LabeledSlider from "@/components/common/LabeledSlider.vue";
 import SegmentedControl from "@/components/common/SegmentedControl.vue";
+import { nextColor } from "@/components/rgb/effectColors";
 import { RGB_BRIGHTNESS, RGB_DIRECTIONS } from "@/constants";
 import { useTranslate } from "@/i18n";
 
@@ -41,7 +42,7 @@ function setDirection(direction: RgbDirection) {
 
 function addColor() {
   if (props.effect.colors.length >= props.parameters.max_colors) return;
-  emit("update", { colors: [...props.effect.colors, [255, 255, 255]] });
+  emit("update", { colors: [...props.effect.colors, nextColor(props.effect.colors)] });
 }
 
 function removeColor(index: number) {

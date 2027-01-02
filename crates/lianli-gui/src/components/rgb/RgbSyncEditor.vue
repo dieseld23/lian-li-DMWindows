@@ -13,6 +13,7 @@ import { useDeviceNamesStore } from "@/stores/deviceNames";
 import { useDevicesStore } from "@/stores/devices";
 import { rgbDeviceLabels } from "@/utils/deviceNames";
 import RgbEffectControls from "@/components/rgb/RgbEffectControls.vue";
+import { colorsForEffect } from "@/components/rgb/effectColors";
 import { copyEffect, recallSyncEffect, rememberSyncEffect } from "@/components/rgb/effectMemory";
 import { continuousParametersFor, createDefaultSync, matchedParametersFor, MATCHED_MODES } from "@/components/rgb/syncSettings";
 import { modeLabel } from "@/constants";
@@ -191,8 +192,7 @@ function effectForMode(current: MergeLightingConfig, kindValue: RgbSyncKind, mod
   const nextParameters = parametersFor(kindValue, mode);
   next.mode = mode;
   next.scope = "All";
-  next.colors = next.colors.slice(0, nextParameters?.max_colors ?? 0);
-  while (next.colors.length < (nextParameters?.min_colors ?? 0)) next.colors.push([255, 255, 255]);
+  next.colors = colorsForEffect(next.colors, nextParameters);
   if (nextParameters?.directions.length && !nextParameters.directions.includes(next.direction)) {
     next.direction = nextParameters.directions[0];
   }

@@ -5,6 +5,7 @@ import type { RgbDeviceCapabilities, RgbDirection, RgbEffect, RgbRegionConfig, R
 import { useConfigStore } from "@/stores/config";
 import ColorPicker from "@/components/rgb/ColorPicker.vue";
 import LabeledSlider from "@/components/common/LabeledSlider.vue";
+import { colorsForEffect, nextColor } from "@/components/rgb/effectColors";
 import { recallDeviceEffect, rememberDeviceEffect } from "@/components/rgb/effectMemory";
 import { RGB_BRIGHTNESS, RGB_DIRECTIONS, modeLabel, scopeLabel } from "@/constants";
 import { useTranslate } from "@/i18n";
@@ -136,7 +137,10 @@ function onColor(index: number, value: RGB | RGBA) {
   colors[index] = [value[0], value[1], value[2]];
   patchEffect({ colors });
 }
-function addColor() { patchEffect({ colors: [...(current.value?.effect.colors ?? []), [255, 255, 255]] }); }
+function addColor() {
+  const colors = current.value?.effect.colors ?? [];
+  patchEffect({ colors: [...colors, nextColor(colors)] });
+}
 function removeColor(index: number) {
   if ((current.value?.effect.colors.length ?? 0) <= minColors.value) return;
   patchEffect({ colors: current.value!.effect.colors.filter((_, i) => i !== index) });
@@ -150,9 +154,7 @@ function onMode(mode: string) {
     return;
   }
   const options = scopedParameters.value?.find((p) => p.mode === mode);
-  const count = Math.min(options?.max_colors ?? 0, Math.max(options?.min_colors ?? 0, current.value?.effect.colors.length ?? 0));
-  const colors = [...(current.value?.effect.colors ?? [])].slice(0, count);
-  while (colors.length < count) colors.push([255, 255, 255]);
+  const colors = colorsForEffect(current.value?.effect.colors ?? [], options);
   const direction = current.value?.effect.direction ?? "Clockwise";
   patchEffect({ mode, colors, scope: selected.value, direction: options?.directions.length && !options.directions.includes(direction) ? options.directions[0] : direction });
 }
