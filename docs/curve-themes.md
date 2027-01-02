@@ -22,7 +22,11 @@ themes come from the `hydroshift-ii-oled-curve` folder of your own L-Connect 3
 installation on Windows. No themes are included or downloaded. Use a trusted
 source folder and allow space for both the raw video and an MP4.
 
-1. Use the regular user daemon and enable **Use H.264** for the Curve.
+On Windows the installed service does the import, and the setup program
+includes FFmpeg and ffprobe. Choose a folder on a local drive, because the
+service does not see network drives you have mapped to a letter.
+
+1. On Linux, use the regular user daemon. Enable **Use H.264** for the Curve.
 2. On the LCD page select **3D theme** for the Curve. Choose **Import 3D
    themes** and select the `hydroshift-ii-oled-curve` folder containing
    `template` and `video`. The daemon must be able to read that folder.
@@ -49,6 +53,9 @@ and segmented fills are not drawn.
 supported for this panel.
 
 ## Service modes
+
+This section is about Linux. Windows has one service, which always offers the
+import.
 
 Each daemon reads `3d-themes` beside its configuration. The GUI shows the
 active library path. The GUI offers import when the daemon runs as a user

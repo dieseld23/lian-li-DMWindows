@@ -328,7 +328,6 @@ mod tests {
         assert_eq!(fs::read_dir(&library).unwrap().count(), 1);
     }
 
-    #[cfg(unix)]
     #[test]
     #[ignore = "requires HS2_THEME_SOURCE_DIR and FFmpeg"]
     fn imports_curve_library_without_overwriting_existing_files() {
@@ -340,6 +339,7 @@ mod tests {
         assert_eq!(themes.len(), result.imported);
         for (dir, manifest) in themes {
             crate::Theme3dAsset::load(&dir.join("theme.json"), None, &[]).unwrap();
+            #[cfg(unix)]
             assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o077, 0);
             assert!(dir.join(manifest.video_mp4).is_file());
             assert!(dir.join(manifest.preview).is_file());

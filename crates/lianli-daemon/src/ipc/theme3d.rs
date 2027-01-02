@@ -1,4 +1,5 @@
 use super::{EventSender, SharedState};
+use lianli_shared::daemon::DaemonMode;
 use lianli_shared::ipc::IpcResponse;
 use lianli_shared::theme3d::{
     library_folder, list_themes, Theme3dImportStatus, Theme3dLibrary, Theme3dManifest,
@@ -20,6 +21,16 @@ pub fn list(library: &Path, can_import: bool) -> IpcResponse {
         folder: library.to_path_buf(),
         themes,
     })
+}
+
+/// Whether clients may have this daemon import themes. Windows has only the
+/// system service, and its pipe already admits nobody but signed-in users.
+pub fn import_offered(mode: DaemonMode) -> bool {
+    cfg!(windows) || mode == DaemonMode::User
+}
+
+pub fn import_allowed(peer_uid: u32) -> bool {
+    cfg!(windows) || peer_uid == crate::effective_uid()
 }
 
 pub fn owner_only() -> IpcResponse {
@@ -189,6 +200,15 @@ mod tests {
             start_import(&state, sender(), root.path().into()),
             IpcResponse::Error { ui: Some(ui), .. } if ui.key == "daemon.theme3d.importStopping"
         ));
+    }
+
+    #[test]
+    fn the_system_service_imports_themes_only_on_windows() {
+        let own = crate::effective_uid();
+        assert!(import_offered(DaemonMode::User));
+        assert!(import_allowed(own));
+        assert_eq!(import_offered(DaemonMode::System), cfg!(windows));
+        assert_eq!(import_allowed(own.wrapping_add(1)), cfg!(windows));
     }
 
     #[test]

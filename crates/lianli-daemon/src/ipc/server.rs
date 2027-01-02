@@ -350,7 +350,9 @@ fn handle_connection(
                     crate::service::request_shutdown,
                 )
             }
-            Ok(IpcRequest::StartTheme3dImport { .. }) if peer_uid != crate::effective_uid() => {
+            Ok(IpcRequest::StartTheme3dImport { .. })
+                if !super::theme3d::import_allowed(peer_uid) =>
+            {
                 super::theme3d::owner_only()
             }
             Ok(request) => match write_gate.guard(&request) {
@@ -776,14 +778,14 @@ fn handle_request(
 
         IpcRequest::GetLcdTemplates => super::templates::get(state),
         IpcRequest::List3dThemes => {
-            let (library, user) = {
+            let (library, can_import) = {
                 let state = state.lock();
                 (
                     lianli_shared::theme3d::library_folder(&state.config_path),
-                    state.info.mode == DaemonMode::User,
+                    super::theme3d::import_offered(state.info.mode),
                 )
             };
-            super::theme3d::list(&library, user)
+            super::theme3d::list(&library, can_import)
         }
         IpcRequest::StartTheme3dImport { source } => {
             super::theme3d::start_import(state, tx, source)
