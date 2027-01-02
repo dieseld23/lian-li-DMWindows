@@ -673,6 +673,41 @@ impl Drop for AsyncCustomH264Renderer {
     }
 }
 
+/// The frame a video stream repeats until the gauge is due for a new reading.
+struct HeldFrame {
+    frame: image::RgbaImage,
+    interval: Duration,
+    next_reading: Instant,
+}
+
+impl HeldFrame {
+    fn new(frame: image::RgbaImage, interval: Duration, now: Instant) -> Self {
+        Self {
+            frame,
+            interval,
+            next_reading: now + interval,
+        }
+    }
+
+    /// `render` returns `None` when the gauge would look the same as before.
+    fn current<E>(
+        &mut self,
+        now: Instant,
+        render: impl FnOnce() -> Result<Option<image::RgbaImage>, E>,
+    ) -> Result<&image::RgbaImage, E> {
+        if now >= self.next_reading {
+            self.next_reading += self.interval;
+            if self.next_reading <= now {
+                self.next_reading = now + self.interval;
+            }
+            if let Some(frame) = render()? {
+                self.frame = frame;
+            }
+        }
+        Ok(&self.frame)
+    }
+}
+
 pub(super) struct PreparedSensorH264 {
     asset: Arc<SensorAsset>,
     initial: image::RgbaImage,
@@ -794,8 +829,8 @@ impl AsyncSensorH264Renderer {
         let screen_clone = screen;
 
         let thread = thread::spawn(move || {
-            let mut initial = Some(initial);
             let mut next_deadline = Instant::now();
+            let mut held = HeldFrame::new(initial, asset.update_interval(), next_deadline);
             let mut restart_count = 0u32;
             let mut encoder_started_at = Instant::now();
             while !stop_clone.load(Ordering::Relaxed) {
@@ -819,12 +854,8 @@ impl AsyncSensorH264Renderer {
                         break;
                     }
                 }
-                let frame = match initial.take() {
-                    Some(frame) => Ok(Some(frame)),
-                    None => asset.render_frame_rgba(true),
-                };
-                match frame {
-                    Ok(Some(rgba)) => {
+                match held.current(Instant::now(), || asset.render_frame_rgba(false)) {
+                    Ok(rgba) => {
                         if let Err(e) = encoder.write_frame(rgba.as_raw()) {
                             warn!("sensor h264 encoder write failed: {e}");
                             if !try_restart_encoder(
@@ -847,7 +878,6 @@ impl AsyncSensorH264Renderer {
                             }
                         }
                     }
-                    Ok(None) => {}
                     Err(err) => {
                         warn!("sensor h264 render failed: {err}");
                         break;
@@ -946,6 +976,45 @@ mod pacing_tests {
         let bytes = renderer.get_current_frame();
         assert_eq!(&bytes[..2], &[0xff, 0xd8]);
         assert!(!renderer.has_exited());
+    }
+
+    #[test]
+    fn a_video_stream_reads_its_gauge_once_per_update_interval() {
+        let shade = |value: u8| image::RgbaImage::from_pixel(1, 1, image::Rgba([value; 4]));
+        let start = Instant::now();
+        let mut held = HeldFrame::new(shade(0), Duration::from_secs(1), start);
+        let mut readings = 0u8;
+        let mut shown = Vec::new();
+        for frame in 0..90u32 {
+            let now = start + Duration::from_secs(1) * frame / 30;
+            let pixel = held
+                .current(now, || {
+                    readings += 1;
+                    Ok::<_, ()>((readings != 2).then(|| shade(readings)))
+                })
+                .unwrap()
+                .get_pixel(0, 0)[0];
+            shown.push(pixel);
+        }
+        assert_eq!(readings, 2);
+        assert!(shown[..30].iter().all(|pixel| *pixel == 0));
+        assert!(shown[30..].iter().all(|pixel| *pixel == 1));
+    }
+
+    #[test]
+    fn a_stalled_stream_does_not_catch_up_on_missed_readings() {
+        let start = Instant::now();
+        let frame = image::RgbaImage::new(1, 1);
+        let mut held = HeldFrame::new(frame, Duration::from_secs(1), start);
+        let mut readings = 0;
+        for millis in [10_000, 10_030, 10_060, 11_100] {
+            held.current(start + Duration::from_millis(millis), || {
+                readings += 1;
+                Ok::<_, ()>(None)
+            })
+            .unwrap();
+        }
+        assert_eq!(readings, 2);
     }
 
     #[test]
